@@ -1,0 +1,16 @@
+{
+  "name": "star-grow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Star Grow (우주 별 키우기) Android app (Capacitor)",
+  "scripts": {
+    "sync": "cap sync android",
+    "open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/app": "^6.0.1",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  }
+}
