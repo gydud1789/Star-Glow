@@ -3145,17 +3145,36 @@ function openAutoPauseOnBackground() {
 }
 document.addEventListener("visibilitychange", () => {
   appInBackground = document.hidden;
-  if (document.hidden) openAutoPauseOnBackground();
-  syncBgm();
+  if (document.hidden) { openAutoPauseOnBackground(); pauseAllAudio(); }
+  else syncBgm();
 });
 window.addEventListener("pagehide", () => { appInBackground = true; openAutoPauseOnBackground(); pauseAllAudio(); });
-window.addEventListener("blur", () => { appInBackground = true; openAutoPauseOnBackground(); pauseAllAudio(); });
-window.addEventListener("focus", () => { appInBackground = document.hidden; syncBgm(); });
 window.addEventListener("pageshow", () => { appInBackground = document.hidden; syncBgm(); });
-document.addEventListener("pointerdown", () => {
-  appInBackground = false;
-  if (bgmOn) syncBgm();
-}, { once: true });
+if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+  window.Capacitor.Plugins.App.addListener("appStateChange", ({ isActive }) => {
+    appInBackground = !isActive;
+    if (isActive) syncBgm();
+    else { openAutoPauseOnBackground(); pauseAllAudio(); }
+  });
+}
+[bgmLobbyEl, bgmEl].forEach(el => {
+  if (!el) return;
+  el.addEventListener("ended", () => {
+    if (bgmOn && !document.hidden && !appInBackground) {
+      el.currentTime = 0;
+      el.play().catch(() => {});
+    }
+  });
+});
+["touchstart", "pointerdown", "click"].forEach(ev => {
+  document.addEventListener(ev, () => {
+    appInBackground = document.hidden;
+    if (bgmOn && !document.hidden) {
+      const cur = currentBgmMode === "lobby" ? bgmLobbyEl : bgmEl;
+      if (cur && cur.paused) syncBgm();
+    }
+  }, { passive: true });
+});
 
 // 언어 전환 (KO / EN)
 const langBtnEl = document.getElementById("langBtn");
