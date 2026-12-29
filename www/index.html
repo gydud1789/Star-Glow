@@ -550,6 +550,7 @@
       <button type="button" class="icon-btn" id="bgmBtn" aria-label="BGM">🎵</button>
       <button type="button" class="icon-btn" id="sfxBtn" aria-label="효과음">🔊</button>
       <button type="button" class="icon-btn" id="langBtn" aria-label="언어" style="font-size:11px;font-weight:800;">EN</button>
+      <button type="button" class="icon-btn" id="inGameOptBtn" aria-label="설정">⚙️</button>
     </div>
   </div>
   <div class="hud-row" style="justify-content:flex-start; flex-wrap:wrap;">
@@ -712,6 +713,7 @@
       <span class="opt-label" id="optResetLbl">🗑️ 최고 기록</span>
       <button type="button" class="opt-btn danger" id="optResetBtn">초기화</button>
     </div>
+    <button type="button" class="btn-sub" id="optExitBtn" style="display:none;margin-top:8px;border-color:rgba(248,113,113,0.45);color:#fca5a5;">🏠 로비로 나가기</button>
     <button type="button" class="btn-sub" id="closeOptBtn" style="margin-top:6px;">닫기</button>
   </div>
 </div>
@@ -895,13 +897,38 @@ nebulaImg.src = "nebula-bg.jpg";
 let nebulaReady = false;
 nebulaImg.onload = () => { nebulaReady = true; };
 const bgmEl = document.getElementById("bgmSpace");
-if (bgmEl) bgmEl.volume = 0.30;
+const bgmLobbyEl = document.getElementById("bgmLobby");
+if (bgmEl) bgmEl.volume = 0.55;
+if (bgmLobbyEl) bgmLobbyEl.volume = 0.55;
+let appInBackground = false;
+let unlockedAwake = new Set();
+try {
+  const savedAw = JSON.parse(localStorage.getItem("sg2_unlocked_awake") || "[]");
+  if (Array.isArray(savedAw)) unlockedAwake = new Set(savedAw);
+} catch (e) {}
+function markAwakenUnlocked(id) {
+  if (!id || unlockedAwake.has(id)) return;
+  unlockedAwake.add(id);
+  try { localStorage.setItem("sg2_unlocked_awake", JSON.stringify([...unlockedAwake])); } catch (e) {}
+}
+function pauseAllAudio() {
+  if (bgmEl) bgmEl.pause();
+  if (bgmLobbyEl) bgmLobbyEl.pause();
+  if (audioCtx && audioCtx.state === "running") audioCtx.suspend().catch(() => {});
+}
 function syncBgm() {
-  if (!bgmEl) return;
-  if (bgmOn && !document.hidden) {
-    bgmEl.play().catch(() => {});
+  const active = bgmOn && !document.hidden && !appInBackground;
+  if (active) {
+    if (currentBgmMode === "lobby") {
+      if (bgmEl) bgmEl.pause();
+      if (bgmLobbyEl && bgmLobbyEl.paused) bgmLobbyEl.play().catch(() => {});
+    } else {
+      if (bgmLobbyEl) bgmLobbyEl.pause();
+      if (bgmEl && bgmEl.paused) bgmEl.play().catch(() => {});
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
   } else {
-    bgmEl.pause();
+    pauseAllAudio();
   }
   const bb = document.getElementById("bgmBtn");
   if (bb) bb.textContent = bgmOn ? "🎵" : "🔕";
@@ -927,13 +954,6 @@ let burstRings = [];
 let floats = [];
 let eatCount = 0;
 let tClock = 0;
-const TEST_INFINITE_HP = false; // 출시 모드
-const TEST_START_STAGE = 0; // 출시 모드: Lv.1 소행성 시작
-const TEST_AUTO_AWAKEN = false; // 출시 모드
-const TEST_FAST_LEVEL_EXP = 0; // 출시 모드: 정규 EXP 곡선(총 7,050 EXP)
-const TEST_HEAL_CORE = false; // 출시 모드: 체력 40% 이하일 때만 등장 (+20 HP)
-const TEST_MAGMA_TEST = false; // 출시 모드
-let testAwakenIdx = 0;
 let camZoom = 1.38;
 let bgOffX = 0, bgOffY = 0;
 let comets = [];
@@ -1083,7 +1103,7 @@ function updateHud() {
   const _hpPct = Math.max(0, Math.min(100, (player.hp / maxHp) * 100));
   const _hpLbl = document.getElementById("hpLabel");
   const _hpFill = document.getElementById("hpFill");
-  if (_hpLbl) _hpLbl.textContent = TEST_INFINITE_HP ? `HP ∞ (테스트)` : `HP ${Math.round(player.hp)} / ${maxHp}`;
+  if (_hpLbl) _hpLbl.textContent = `HP ${Math.round(player.hp)} / ${maxHp}`;
   if (_hpFill) {
     _hpFill.style.width = _hpPct + "%";
     _hpFill.style.background = _hpPct > 60
@@ -1204,52 +1224,7 @@ function spawnEntity(initial = false) {
   });
 }
 
-function spawnTestBlackHoles() {
-  if (TEST_HEAL_CORE || TEST_MAGMA_TEST) return; // 테스트 중 블랙홀 고정 해제!
-  if (!(TEST_FAST_LEVEL_EXP > 0) || player.stage < 9 || player.stage >= 21) return;
-  for (let i = entities.length - 1; i >= 0; i--) {
-    if (entities[i].testBh) entities.splice(i, 1);
-  }
-  const pLv = player.stage + 1;
-  const tierRadii = pLv >= 19 ? [300, 400, 450]
-    : (pLv >= 17 ? [150, 200, 250]
-    : (pLv >= 15 ? [100, 100, 100]
-    : [10, 15, 20]));
-  const _z = Math.max(0.02, targetZoom());
-  const spots = [
-    { ox: -W * 0.30 / _z, oy: -H * 0.24 / _z, tier: 0 }, // 11시: 소
-    { ox: 0,              oy: -H * 0.28 / _z, tier: 1 }, // 12시: 중
-    { ox:  W * 0.30 / _z, oy: -H * 0.24 / _z, tier: 2 }  //  1시: 대
-  ];
-  for (const sp of spots) {
-    entities.push({
-      x: player.x + sp.ox, y: player.y + sp.oy,
-      vx: 0, vy: 0, stage: 21, r: tierRadii[sp.tier], bhTier: sp.tier,
-      testBh: true, cracked: false, rot: 0, vrot: 0.01
-    });
-  }
-}
-function rollTestAwakenBundle() {
-  Object.keys(awakened).forEach(k => delete awakened[k]);
-  awakened.horizon = true; // 사건의 지평선 고정!
-  const others = AWAKEN_RECIPES.filter(r => r.id !== "horizon").sort(() => Math.random() - 0.5).slice(0, 2);
-  others.forEach(r => { awakened[r.id] = true; });
-  return ["사건의 지평선", ...others.map(r => r.name.replace("👑 ", ""))];
-}
 function openPerkChoice() {
-  if (TEST_HEAL_CORE || TEST_MAGMA_TEST) {
-    AWAKEN_RECIPES.forEach(r => { awakened[r.id] = true; });
-    if (TEST_MAGMA_TEST) activeTraits.magma = true;
-    updateHud();
-    return;
-  }
-  if (TEST_AUTO_AWAKEN) {
-    const names = rollTestAwakenBundle();
-    spawnTestBlackHoles(); // 레벨업마다 새 레벨 지정 크기로 11시·12시·1시 리스폰!
-    floats.push({ x: player.x, y: player.y - STAGES[player.stage].r - 22, text: `👑 ${names.join(" · ")}`, life: 1.6, col: "#fde047" });
-    updateHud();
-    return;
-  }
   pausedForPerk = true;
   const readyAwake = AWAKEN_RECIPES.filter(r =>
     !awakened[r.id] && r.req.every(id => (perks[id] || 0) >= 3)
@@ -1354,6 +1329,7 @@ function openPerkChoice() {
       const id = btn.dataset.id;
       if (kind === "awake") {
         awakened[id] = true;
+        markAwakenUnlocked(id);
         if (id === "fortress") { maxHp += 40; player.hp = Math.min(maxHp, player.hp + 40); }
         playEvolve();
         flashEl.classList.add("on");
@@ -1395,7 +1371,7 @@ function switchBgm(mode) {
   if (!lobbyEl || !gameEl) return;
   lobbyEl.volume = 0.55;
   gameEl.volume = 0.55;
-  if (!bgmOn) { lobbyEl.pause(); gameEl.pause(); return; }
+  if (!bgmOn || document.hidden || appInBackground) { pauseAllAudio(); return; }
   if (mode === "lobby") {
     gameEl.pause();
     if (lobbyEl.paused) lobbyEl.play().catch(()=>{});
@@ -1420,85 +1396,18 @@ function startGame() {
   traitQueue = [];
   shards = [];
   healCore = null;
-  ambientRocks = Array.from({ length: 4 }, (_, idx) => ({
-    ang: (idx * Math.PI * 2) / 4,
-    dist: 13 + idx * 4,
-    r: 1.9 + Math.random() * 1.3,
-    spd: 0.022 + Math.random() * 0.018,
-    col: idx % 2 === 0 ? "#cbd5e1" : "#94a3b8"
-  }));
+  ambientRocks = [];
   shakeAmt = 0;
-  testAwakenIdx = 0;
   traitRegenTimer = 0;
   waveTimer = 0;
   waveRings = [];
-  player = { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, stage: TEST_START_STAGE, xp: 0, hp: 100, inv: 0, bounce: 0 };
-  // 테스트용: TEST_HEAL_CORE / TEST_MAGMA_TEST면 각성 6종 전부 ON!
-  if (TEST_HEAL_CORE || TEST_MAGMA_TEST) {
-    AWAKEN_RECIPES.forEach(r => { awakened[r.id] = true; });
-    if (TEST_MAGMA_TEST) activeTraits.magma = true;
-  } else if (TEST_AUTO_AWAKEN) {
-    rollTestAwakenBundle(); // 사건의 지평선 고정 + 랜덤 2개 ON!
-  } else if (TEST_START_STAGE === 20) {
-    // 21단계 중성자별 전용: 20레벨업분 짝꿍 풀빌드 (★진화 6개 + 👑각성 2개 + 잔여 2회!)
-    perks.comet = 3; perks.shield = 3; awakened.fortress = true; maxHp += 70; // 7회 (3+3+1)
-    perks.sat = 3; perks.crit = 3; awakened.superring = true;                  // 7회 (3+3+1)
-    perks.magnet = 2; perks.speed = 2; perks.wave = 1; perks.xp = 1;           // 6회 -> 총 20회!
-    player.hp = maxHp;
-  } else if (TEST_START_STAGE > 0) {
-    perks.comet = 1; // 테스트용 중력 펄스 고정!
-    for (let k = 0; k < TEST_START_STAGE - 1; k++) {
-      const readyAwk = AWAKEN_RECIPES.filter(r => !awakened[r.id] && r.req.every(id => (perks[id] || 0) >= 3));
-      if (readyAwk.length && Math.random() < 0.7) {
-        const ra = readyAwk[Math.floor(Math.random() * readyAwk.length)];
-        awakened[ra.id] = true;
-        if (ra.id === "fortress") { maxHp += 40; player.hp = maxHp; }
-        continue;
-      }
-      const oA = PERK_POOL.filter(p => p.cat === "active" && (perks[p.id] || 0) > 0).length;
-      const oP = PERK_POOL.filter(p => p.cat === "passive" && (perks[p.id] || 0) > 0).length;
-      const pool = PERK_POOL.filter(p => {
-        const lv = perks[p.id] || 0;
-        if (lv >= 3) return false;
-        if (lv > 0) return true;
-        return p.cat === "active" ? oA < 4 : oP < 4;
-      });
-      if (!pool.length) break;
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      perks[pick.id] = (perks[pick.id] || 0) + 1;
-      if (pick.id === "shield") { maxHp += perks[pick.id] >= 3 ? 25 : 15; player.hp = maxHp; }
-    }
-  }
-  if (!TEST_AUTO_AWAKEN && TEST_START_STAGE > 0) {
-    Object.keys(TRAIT_TIERS).map(Number).forEach(lvNum => {
-      if (lvNum <= TEST_START_STAGE + 1) {
-        const opts = TRAIT_TIERS[lvNum].options;
-        const tr = opts[Math.floor(Math.random() * opts.length)];
-        activeTraits[tr.id] = true;
-        if (tr.id === "gravnet") {
-          for (let g = 0; g < 3; g++) {
-            ambientRocks.push({ ang: Math.random() * Math.PI * 2, dist: 16 + Math.random() * 14, r: 2.2 + Math.random() * 1.6, spd: 0.02 + Math.random() * 0.025, col: "#7dd3fc" });
-          }
-        }
-      }
-    });
-    if ((perks.sat || 0) > 0) {
-      const capInit = Math.min(perks.sat >= 3 ? 2 : 1, 4);
-      for (let c = 0; c < capInit; c++) {
-        const cst = Math.max(0, TEST_START_STAGE - 2 - c);
-        capturedPlanets.push({ stage: cst, r: Math.max(5.5, STAGES[cst].r * 0.36), ang: c * Math.PI, respawn: 0 });
-      }
-    }
-  }
+  player = { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, stage: 0, xp: 0, hp: 100, inv: 0, bounce: 0 };
   camZoom = targetZoom();
   entities = [];
   particles = [];
   burstRings = [];
   floats = [];
-  const initCount = TEST_START_STAGE >= 15 ? 20 : (TEST_START_STAGE >= 11 ? 15 : 10);
-  for (let i = 0; i < initCount; i++) spawnEntity(true);
-  // 테스트용: 시작할 때 적 블랙홀 소/중/대 3개를 11시·12시·1시 고정 출현!
-  spawnTestBlackHoles();
+  for (let i = 0; i < 10; i++) spawnEntity(true);
   document.getElementById("startModal").classList.remove("show");
   document.getElementById("traitModal").classList.remove("show");
   document.getElementById("overModal").classList.remove("show");
@@ -1591,8 +1500,8 @@ function drawBody(x, y, r, stage, rot, isPlayer) {
 
   // 파란색 테두리 띠 제거 (실사 천체·블랙홀 깔끔 표시)
 
-  // 행성 뒤쪽 이중 고리 (천왕성·토성)
-  if (st.kind === "ring") {
+  // 행성 뒤쪽 이중 고리 (천왕성·토성) — 토성(10)은 실사 고리가 s10.png에 포함되어 있어 코드 고리를 그리지 않는다
+  if (st.kind === "ring" && stage !== 10) {
     ctx.save();
     ctx.rotate(stage === 9 ? 1.15 : -0.32);
     ctx.beginPath();
@@ -1706,6 +1615,14 @@ function drawBody(x, y, r, stage, rot, isPlayer) {
   // 100% 실제 NASA 사진 스프라이트 (0~15, 19~20단계) + 입체 이중 고리 (토성·천왕성)
   const pImg = PLANET_IMGS[stage];
   if (pImg && pImg.complete && pImg.naturalWidth > 0) {
+    if (stage === 10) {
+      // 토성: 실사 고리까지 s10.png에 들어 있음 → 원형 클립·회전 없이, 구체 반지름이 r과 같아지도록 그린다
+      // (512px 스프라이트에서 토성 구체 반지름 103.2px = 반쪽 256px의 0.4031배 → r / 0.4031 = r * 2.4805)
+      const dr = r * 2.4805;
+      ctx.drawImage(pImg, -dr, -dr, dr * 2, dr * 2);
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -1717,8 +1634,8 @@ function drawBody(x, y, r, stage, rot, isPlayer) {
 
 
 
-    // 행성 앞쪽 이중 고리 (토성·천왕성)
-    if (st.kind === "ring") {
+    // 행성 앞쪽 이중 고리 (토성·천왕성) — 토성(10)은 실사 고리를 스프라이트에 포함
+    if (st.kind === "ring" && stage !== 10) {
       ctx.save();
       ctx.rotate(stage === 9 ? 1.15 : -0.32);
       ctx.beginPath();
@@ -2347,7 +2264,7 @@ function step() {
               return p.cat === "active" ? oA < 4 : oP < 4;
             });
           };
-          const _needXp = TEST_FAST_LEVEL_EXP > 0 ? TEST_FAST_LEVEL_EXP : STAGES[player.stage].xp;
+          const _needXp = STAGES[player.stage].xp;
           if (player.stage < 21 && player.xp >= _needXp) {
             player.xp -= _needXp;
             player.stage += 1;
@@ -2407,7 +2324,7 @@ function step() {
           if (activeTraits.magcore) _redDmg *= 1.1;
           if (activeTraits.crust) _redDmg *= 0.78;
           _redDmg = Math.max(1, Math.round(_redDmg));
-          if (TEST_INFINITE_HP) { player.hp = maxHp; } else { player.hp = Math.max(0, player.hp - _redDmg); }
+          player.hp = Math.max(0, player.hp - _redDmg);
           floats.push({ x: player.x, y: player.y - pr - 8, text: `🛡️ -${reducePct}% (-${_redDmg} HP)`, life: 1.0, col: "#38bdf8" });
           player.inv = 32;
           playEat(_readyCap.stage);
@@ -2417,7 +2334,7 @@ function step() {
             : (18 + Math.min(42, (en.stage - player.stage) * 6));
           if (activeTraits.magcore) _dmg = Math.round(_dmg * 1.1);
           if (activeTraits.crust) _dmg = Math.round(_dmg * 0.78);
-          if (TEST_INFINITE_HP) { player.hp = maxHp; } else { player.hp = Math.max(0, player.hp - _dmg); }
+          player.hp = Math.max(0, player.hp - _dmg);
           haptic(45);
           shakeAmt = Math.max(shakeAmt, 9);
           floats.push({ x: player.x, y: player.y - pr - 6, text: `-${_dmg} HP`, life: 1.0, col: "#f87171" });
@@ -2653,7 +2570,8 @@ function step() {
         ctx.beginPath(); ctx.moveTo(player.x, player.y); ctx.lineTo(cx, cy); ctx.stroke();
         const img = PLANET_IMGS[cp.stage];
         if (img && img.complete && img.naturalWidth > 0) {
-          ctx.drawImage(img, cx - visCpR, cy - visCpR, visCpR * 2, visCpR * 2);
+          const cdr = cp.stage === 10 ? visCpR * 2.4805 : visCpR; // 토성은 고리 포함 실사 스프라이트(구체 = visCpR)
+          ctx.drawImage(img, cx - cdr, cy - cdr, cdr * 2, cdr * 2);
         } else {
           ctx.fillStyle = STAGES[cp.stage].c1;
           ctx.beginPath(); ctx.arc(cx, cy, visCpR, 0, Math.PI * 2); ctx.fill();
@@ -2676,14 +2594,7 @@ function step() {
       ctx.restore();
     }
     // 💚 긴급 회복 코어 (체력 40% 이하 위기 때만 · 동시 1개 · +20 HP!)
-    if (TEST_HEAL_CORE) {
-      // 테스트용: 12시 상단에 고정 + 화면 줌 변화에 맞춰 실시간 위치·크기 갱신!
-      healCore = {
-        x: player.x,
-        y: player.y - (H * 0.24) / Math.max(0.02, camZoom),
-        vx: 0, vy: 0, life: 9999
-      };
-    } else if (!healCore && player.hp > 0 && player.hp <= maxHp * 0.40 && Math.random() < 0.0028) {
+    if (!healCore && player.hp > 0 && player.hp <= maxHp * 0.40 && Math.random() < 0.0028) {
       const ang = Math.random() * Math.PI * 2;
       const dist = (Math.min(W, H) * 0.42) / Math.max(0.02, camZoom);
       healCore = {
@@ -2695,17 +2606,15 @@ function step() {
       };
     }
     if (healCore) {
-      if (!TEST_HEAL_CORE) {
-        healCore.x += healCore.vx;
-        healCore.y += healCore.vy;
-        healCore.life -= 1;
-      }
+      healCore.x += healCore.vx;
+      healCore.y += healCore.vy;
+      healCore.life -= 1;
       const _pLv = player.stage + 1;
       const _hRatio = _pLv <= 7 ? 0.50 : (_pLv <= 15 ? 0.42 : 0.35);
       const _hMinPx = _pLv <= 7 ? 10 : (_pLv <= 15 ? 13 : 16);
       const hr = Math.max(pr * _hRatio, _hMinPx / Math.max(0.01, camZoom));
       const hdist = Math.hypot(healCore.x - player.x, healCore.y - player.y);
-      if (!TEST_HEAL_CORE && hdist < pr + hr) {
+      if (hdist < pr + hr) {
         player.hp = Math.min(maxHp, player.hp + 20);
         haptic(22);
         tone(520, 880, 0.16, "sine", 0.11);
@@ -2920,9 +2829,33 @@ if (bgmBtnEl) {
     syncBgm();
   });
 }
-document.addEventListener("visibilitychange", () => syncBgm());
-window.addEventListener("pagehide", () => { if (bgmEl) bgmEl.pause(); });
-document.addEventListener("pointerdown", () => { if (bgmOn && bgmEl && bgmEl.paused) syncBgm(); }, { once: true });
+function openAutoPauseOnBackground() {
+  if (!playing) return;
+  const anyOtherOpen = ["perkModal", "traitModal", "overModal", "winModal", "codexModal", "shopModal", "mySkillsModal", "settingsModal"]
+    .some(mid => document.getElementById(mid)?.classList.contains("show"));
+  if (anyOtherOpen) return;
+  resetArmed = false;
+  resetExitBtnUI();
+  const eb = document.getElementById("optExitBtn");
+  if (eb) eb.style.display = "block";
+  pausedForModal = true;
+  applyLangUI();
+  syncOptBgmUI();
+  document.getElementById("settingsModal")?.classList.add("show");
+}
+document.addEventListener("visibilitychange", () => {
+  appInBackground = document.hidden;
+  if (document.hidden) openAutoPauseOnBackground();
+  syncBgm();
+});
+window.addEventListener("pagehide", () => { appInBackground = true; openAutoPauseOnBackground(); pauseAllAudio(); });
+window.addEventListener("blur", () => { appInBackground = true; openAutoPauseOnBackground(); pauseAllAudio(); });
+window.addEventListener("focus", () => { appInBackground = document.hidden; syncBgm(); });
+window.addEventListener("pageshow", () => { appInBackground = document.hidden; syncBgm(); });
+document.addEventListener("pointerdown", () => {
+  appInBackground = false;
+  if (bgmOn) syncBgm();
+}, { once: true });
 
 // 언어 전환 (KO / EN)
 const langBtnEl = document.getElementById("langBtn");
@@ -3006,14 +2939,68 @@ function syncOptBgmUI() {
   if (v) { v.textContent = vibOn ? "ON" : "OFF"; v.classList.toggle("off", !vibOn); }
 }
 let resetArmed = false;
+let exitArmed = false;
+let exitArmTimer = null;
+function resetExitBtnUI() {
+  exitArmed = false;
+  if (exitArmTimer) { clearTimeout(exitArmTimer); exitArmTimer = null; }
+  const eb = document.getElementById("optExitBtn");
+  if (!eb) return;
+  eb.textContent = appLang === "ko" ? "🏠 로비로 나가기" : "🏠 Exit to Lobby";
+  eb.style.background = "";
+}
+function returnToLobby() {
+  playing = false;
+  pausedForModal = false;
+  pausedForPerk = false;
+  winShown = false;
+  traitQueue = [];
+  ["settingsModal", "perkModal", "traitModal", "overModal", "winModal", "mySkillsModal", "codexModal", "shopModal"].forEach(mid => {
+    document.getElementById(mid)?.classList.remove("show");
+  });
+  document.getElementById("startBestStage").textContent = `${bestStage} / 26`;
+  document.getElementById("startBestEat").textContent = String(bestEat);
+  document.getElementById("startModal")?.classList.add("show");
+  resetExitBtnUI();
+  switchBgm("lobby");
+}
 document.getElementById("lobbyOptBtn")?.addEventListener("click", () => {
   resetArmed = false;
+  resetExitBtnUI();
+  const eb = document.getElementById("optExitBtn");
+  if (eb) eb.style.display = "none";
+  pausedForModal = true;
   applyLangUI();
   syncOptBgmUI();
   document.getElementById("settingsModal").classList.add("show");
 });
+document.getElementById("inGameOptBtn")?.addEventListener("click", () => {
+  resetArmed = false;
+  resetExitBtnUI();
+  const eb = document.getElementById("optExitBtn");
+  if (eb) eb.style.display = playing ? "block" : "none";
+  pausedForModal = true;
+  applyLangUI();
+  syncOptBgmUI();
+  document.getElementById("settingsModal").classList.add("show");
+});
+document.getElementById("optExitBtn")?.addEventListener("click", () => {
+  const eb = document.getElementById("optExitBtn");
+  if (!exitArmed) {
+    exitArmed = true;
+    if (eb) {
+      eb.textContent = appLang === "ko" ? "한 번 더 누르면 로비로 이동" : "Tap again to exit";
+      eb.style.background = "rgba(239,68,68,0.22)";
+    }
+    exitArmTimer = setTimeout(() => resetExitBtnUI(), 3000);
+    return;
+  }
+  returnToLobby();
+});
 document.getElementById("closeOptBtn")?.addEventListener("click", () => {
+  resetExitBtnUI();
   document.getElementById("settingsModal").classList.remove("show");
+  pausedForModal = false;
 });
 document.getElementById("optLangBtn")?.addEventListener("click", () => {
   appLang = appLang === "ko" ? "en" : "ko";
@@ -3088,7 +3075,7 @@ function renderCodex(tab) {
         ? `<div style="width:44px;height:44px;border-radius:50%;background:#02040a;margin:0 auto 5px;box-shadow:0 0 10px rgba(0,0,0,0.9);"></div>`
         : (giantOrb && unlocked
           ? giantOrb
-          : `<img src="planets/s${idx}.png" alt="${st.name}" style="width:44px;height:44px;border-radius:50%;object-fit:cover;display:block;margin:0 auto 5px;${unlocked ? "" : "filter:brightness(0.18) contrast(1.2);"}">`);
+          : `<img src="planets/s${idx}.png" alt="${st.name}" style="width:44px;height:44px;${idx === 10 ? "object-fit:contain;" : "border-radius:50%;object-fit:cover;"}display:block;margin:0 auto 5px;${unlocked ? "" : "filter:brightness(0.18) contrast(1.2);"}">`);
       return `<div class="codex-card ${unlocked ? "unlocked" : ""}" style="text-align:center;">
         ${thumb}
         <div style="font-weight:800;color:${unlocked ? "#f8fafc" : "#64748b"};">${idx + 1}. ${unlocked ? st.name : "???"}</div>
@@ -3122,12 +3109,21 @@ function renderCodex(tab) {
         </div>`;
       }).join("");
   } else if (currentCodexTab === "recipes") {
+    const isKo = appLang === "ko";
     box.innerHTML = AWAKEN_RECIPES.map(r => {
+      const unlocked = unlockedAwake.has(r.id) || !!awakened[r.id];
+      if (!unlocked) {
+        return `<div class="codex-card" style="border-color:rgba(100,116,139,0.4);background:rgba(15,23,42,0.65);opacity:0.82;">
+          <div style="font-weight:800;color:#64748b;">👑 ???</div>
+          <div style="font-size:10.5px;color:#64748b;margin-top:2px;">${isKo ? "조합: ??? + ???" : "Combo: ??? + ???"}</div>
+          <div style="font-size:10.5px;color:#475569;margin-top:2px;">${isKo ? "게임 중 각성하면 해금돼요." : "Unlock by awakening in game."}</div>
+        </div>`;
+      }
       const p1 = PERK_POOL.find(p => p.id === r.req[0]);
       const p2 = PERK_POOL.find(p => p.id === r.req[1]);
       return `<div class="codex-card awake-card">
         <div style="font-weight:800;color:#fde047;">${r.name}</div>
-        <div style="font-size:10.5px;color:#e9d5ff;margin-top:2px;">조합: ${p1.evIco} ${p1.evName} + ${p2.evIco} ${p2.evName}</div>
+        <div style="font-size:10.5px;color:#e9d5ff;margin-top:2px;">${isKo ? "조합" : "Combo"}: ${p1.evIco} ${p1.evName} + ${p2.evIco} ${p2.evName}</div>
         <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;white-space:pre-line;">${r.desc}</div>
       </div>`;
     }).join("") +
