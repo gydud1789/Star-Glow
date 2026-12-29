@@ -512,13 +512,44 @@
 .opt-btn.off { border-color: rgba(148,163,184,0.3); color: #94a3b8; }
 .opt-btn.danger { border-color: rgba(248,113,113,0.5); color: #fca5a5; }
 </style>
+<!-- 원스토어 H5 Game SDK v1.2.0 (Web · AI Games) : createSDK → initializeAsync → setLoadingProgress → startGameAsync -->
+<script type="module">
+  import { createSDK } from "https://h5sdk.onestore.net/lib/v1.2.0/onestore-h5-sdk.min.js";
+  const oneSdk = createSDK();
+  const oneBridge = { sdk: oneSdk, supported: false, ready: false, info: null };
+  window.__onestore = oneBridge;
+  (async () => {
+    try {
+      const info = await oneSdk.initializeAsync();
+      if (!info || info.err) return; // 원스토어 호스트 밖(일반 브라우저)에서는 SDK 없이 그대로 실행
+      oneBridge.supported = true;
+      oneBridge.info = info;
+      oneSdk.on("pause", () => window.dispatchEvent(new Event("onestore-pause")));
+      oneSdk.on("resume", () => window.dispatchEvent(new Event("onestore-resume")));
+      oneSdk.on("exit", () => window.dispatchEvent(new Event("onestore-exit")));
+      oneSdk.setLoadingProgress(60);
+      const finish = async () => {
+        oneSdk.setLoadingProgress(100);
+        try {
+          await oneSdk.startGameAsync();
+          oneBridge.ready = true;
+          window.dispatchEvent(new Event("onestore-ready"));
+        } catch (e) { console.warn("[onestore] startGameAsync 실패", e && e.reason, e && e.message); }
+      };
+      if (document.readyState === "complete") finish();
+      else window.addEventListener("load", finish, { once: true });
+    } catch (e) {
+      console.warn("[onestore] initializeAsync 실패", e && e.reason, e && e.message);
+    }
+  })();
+</script>
 </head>
 <body>
 <div id="splashScreen" aria-label="로딩 중">
   <div class="splash-emblem">
     <div class="splash-ring"></div>
     <div class="splash-ring inner"></div>
-    <img src="release/icon-512.png" alt="행성 키우기">
+    <img src="release/icon-256.webp" alt="행성 키우기" decoding="async">
   </div>
   <div class="splash-title">행성 키우기</div>
   <div class="splash-sub">STAR GROW</div>
@@ -528,8 +559,8 @@
 <canvas id="game"></canvas>
 <div class="flash" id="flash"></div>
 
-<audio id="bgmLobby" src="bgm-lobby.mp3" loop preload="auto"></audio>
-<audio id="bgmSpace" src="bgm-space.mp3" loop preload="auto"></audio>
+<audio id="bgmLobby" src="bgm-lobby.mp3" loop preload="none"></audio>
+<audio id="bgmSpace" src="bgm-space.mp3" loop preload="none"></audio>
 <button type="button" class="codex-btn" id="openCodexBtn">📖 도감</button>
 <button type="button" class="rot-btn" id="toggleLandBtn">🔄 가로</button>
 <button type="button" class="shop-btn" id="openShopBtn">🛒 상점</button>
@@ -580,7 +611,7 @@
       <div class="lobby-planet-stage">
         <div class="lobby-orbit o2"></div>
         <div class="lobby-orbit"></div>
-        <img class="lobby-planet" src="planets/s6.png" alt="지구">
+        <img class="lobby-planet" src="planets/s6-lobby.webp" alt="지구" loading="lazy" decoding="async">
       </div>
       <h2 class="lobby-title" id="lobbyTitle">행성 키우기</h2>
       <p class="lobby-desc" id="lobbyDesc">작은 소행성에서 시작해 <b>블랙홀</b>까지!<br/>30종 스킬 조합으로 우주를 삼켜 보세요.</p>
@@ -965,10 +996,8 @@ let regenTimer = 0;
 let shards = []; // 박치기/파괴 시 튀어나오는 흡수 가능한 미니 파편들
 let healCore = null; // 체력 40% 이하일 때만 뜨는 긴급 회복 코어 (+20 HP, 동시 1개)
 const healCoreImg = new Image();
-healCoreImg.src = "heal-core.png";
 // 🐎 말머리성운 실사 스프라이트 (Lv.25~26 안드로메다 은하 × 적 블랙홀 충돌 → 적 블랙홀 폭발 + 3초 범위 슬로우)
 const NEBULA_IMG = new Image();
-NEBULA_IMG.src = "horsehead.png";
 let nebulaZones = []; // 활성 말머리성운 범위 { x, y, r, life, maxLife } — 반경 안 천체만 0.42× 슬로우 (동시 최대 3개)
 let nebulaSlowTimer = 0; // 가장 오래 남은 성운 범위의 잔여 시간(초) — 표시·검증용 (실제 슬로우 판정은 엔티티별 범위 포함 여부)
 let ambientRocks = []; // 내 중력권 주위를 도는 작은 암석/조각들
@@ -1642,14 +1671,18 @@ canvas.addEventListener("pointercancel", () => { dragging = false; });
 
 // 실제 NASA급 포토 리얼리스틱 행성 사진 스프라이트 (0..20)
 const PLANET_IMGS = {};
-for (let i = 0; i < 21; i++) {
-  const img = new Image();
-  img.src = `planets/s${i}.png`;
-  PLANET_IMGS[i] = img;
-}
+for (let i = 0; i < 21; i++) PLANET_IMGS[i] = new Image();
 // 🌌 23단계 안드로메다 은하 실사 나선은하 스프라이트 (512px RGBA 투명 누끼)
 const GALAXY_IMG = new Image();
-GALAXY_IMG.src = "planets/s22.png";
+// 무거운 스프라이트(행성 22장·성운·회복코어)는 문서 load 이벤트 이후에 내려받아 초기 로딩을 막지 않는다
+function preloadSprites() {
+  for (let i = 0; i < 21; i++) if (!PLANET_IMGS[i].src) PLANET_IMGS[i].src = `planets/s${i}.png`;
+  if (!GALAXY_IMG.src) GALAXY_IMG.src = "planets/s22.png";
+  if (!healCoreImg.src) healCoreImg.src = "heal-core.png";
+  if (!NEBULA_IMG.src) NEBULA_IMG.src = "horsehead.png";
+}
+if (document.readyState === "complete") setTimeout(preloadSprites, 0);
+else window.addEventListener("load", () => setTimeout(preloadSprites, 0), { once: true });
 
 
 function drawBody(x, y, r, stage, rot, isPlayer) {
@@ -3157,6 +3190,10 @@ if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App
     else { openAutoPauseOnBackground(); pauseAllAudio(); }
   });
 }
+// 원스토어 Web SDK 이벤트 — 광고·앱 전환 시 일시정지/복귀
+window.addEventListener("onestore-pause", () => { appInBackground = true; pauseAllAudio(); });
+window.addEventListener("onestore-resume", () => { appInBackground = false; syncBgm(); });
+window.addEventListener("onestore-exit", () => { try { pauseAllAudio(); } catch (e) {} });
 [bgmLobbyEl, bgmEl].forEach(el => {
   if (!el) return;
   el.addEventListener("ended", () => {
