@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-<title>우주 별 키우기</title>
+<title>행성 키우기</title>
 <style>
   :root {
     --panel: rgba(8, 12, 26, 0.72);
@@ -518,9 +518,9 @@
   <div class="splash-emblem">
     <div class="splash-ring"></div>
     <div class="splash-ring inner"></div>
-    <img src="release/icon-512.png" alt="우주 별 키우기">
+    <img src="release/icon-512.png" alt="행성 키우기">
   </div>
-  <div class="splash-title">우주 별 키우기</div>
+  <div class="splash-title">행성 키우기</div>
   <div class="splash-sub">STAR GROW</div>
   <div class="splash-bar-wrap"><div class="splash-bar"></div></div>
   <div class="splash-hint">터치하면 바로 시작</div>
@@ -582,7 +582,7 @@
         <div class="lobby-orbit"></div>
         <img class="lobby-planet" src="planets/s6.png" alt="지구">
       </div>
-      <h2 class="lobby-title" id="lobbyTitle">우주 별 키우기</h2>
+      <h2 class="lobby-title" id="lobbyTitle">행성 키우기</h2>
       <p class="lobby-desc" id="lobbyDesc">작은 소행성에서 시작해 <b>블랙홀</b>까지!<br/>30종 스킬 조합으로 우주를 삼켜 보세요.</p>
     </div>
 
@@ -3213,7 +3213,7 @@ function applyLangUI() {
   const setH = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
   set("lblBest", isKo ? "최고" : "Best");
   set("lblEat", isKo ? "흡수" : "Ate");
-  set("lobbyTitle", isKo ? "우주 별 키우기" : "STAR GROW");
+  set("lobbyTitle", isKo ? "행성 키우기" : "STAR GROW");
   setH("lobbyDesc", isKo
     ? "작은 소행성에서 시작해 <b>블랙홀</b>까지!<br/>30종 스킬 조합으로 우주를 삼켜 보세요."
     : "Start as an asteroid, grow into a <b>Black Hole</b>!<br/>Combine 30 skills and devour the cosmos.");
@@ -3232,7 +3232,7 @@ function applyLangUI() {
   set("closeOptBtn", isKo ? "닫기" : "Close");
   // 스플래시 / 도감 / 상점 / 클리어 / 게임오버 일괄 번역
   const sh = document.querySelector(".splash-hint"); if (sh) sh.textContent = isKo ? "터치하면 바로 시작" : "Tap to start";
-  const st = document.querySelector(".splash-title"); if (st) st.textContent = isKo ? "우주 별 키우기" : "STAR GROW";
+  const st = document.querySelector(".splash-title"); if (st) st.textContent = isKo ? "행성 키우기" : "STAR GROW";
   const codexTabsMap = { bodies: ["천체 23", "Bodies 23"], skills: ["스킬 12", "Skills 12"], evolved: ["진화 12", "Evolved 12"], recipes: ["각성·특성", "Awaken"], top5: ["TOP 5", "TOP 5"] };
   document.querySelectorAll("[data-ctab]").forEach(btn => {
     const pair = codexTabsMap[btn.dataset.ctab];
