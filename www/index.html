@@ -603,8 +603,8 @@
     <h2>🕳️ 블랙홀 진화 완료!</h2>
     <p>드디어 빛조차 삼키는 <b>블랙홀</b>이 됐어요!<br/>이제 주변의 모든 별을 중력으로 빨아들여요.</p>
     <div class="modal-stat">
-      <div>총 흡수<b id="winEat">0</b></div>
-      <div>플레이 시간<b id="winTime">0초</b></div>
+      <div><span id="winEatLbl">총 흡수</span><b id="winEat">0</b></div>
+      <div><span id="winTimeLbl">플레이 시간</span><b id="winTime">0초</b></div>
     </div>
     <button type="button" class="btn" id="keepBlackholeBtn">계속 삼키기</button>
     <button type="button" class="btn ghost" id="winRestartBtn">처음부터 다시</button>
@@ -648,7 +648,7 @@
   <div class="modal" style="max-width:410px;">
     <h2 id="codexTitle">📖 우주 도감</h2>
     <div class="tab-row">
-      <button type="button" class="tab-btn active" data-ctab="bodies">천체 22</button>
+      <button type="button" class="tab-btn active" data-ctab="bodies">천체 23</button>
       <button type="button" class="tab-btn" data-ctab="skills">스킬 12</button>
       <button type="button" class="tab-btn" data-ctab="evolved">진화 12</button>
       <button type="button" class="tab-btn" data-ctab="recipes">각성·특성</button>
@@ -756,7 +756,8 @@ const STAGES = [
   { name: "적색거성", r: 747.3, xp: 625, c1: "#fdba74", c2: "#dc2626", kind: "star" },
   { name: "초거성", r: 1120.9, xp: 650, c1: "#fb7185", c2: "#991b1b", kind: "star" },
   { name: "중성자별", r: 450.0, xp: 660, c1: "#f8fafc", c2: "#94a3b8", kind: "pulsar" },
-  { name: "블랙홀", r: 400, xp: 700, c1: "#020617", c2: "#000000", kind: "blackhole" }
+  { name: "블랙홀", r: 400, xp: 700, c1: "#020617", c2: "#000000", kind: "blackhole" },
+  { name: "안드로메다 은하", r: 6800, xp: 0, c1: "#fde68a", c2: "#7c3aed", kind: "galaxy" }
 ];
 
 const canvas = document.getElementById("game");
@@ -941,6 +942,9 @@ function recordTop5(stageNum, eats) {
 }
 
 let winShown = false;
+let finaleShown = false; // Lv.26 만렙 진 엔딩 1회 출력 플래그
+let winModalMode = "bh"; // "bh" = Lv.22 블랙홀 진화 모달 / "finale" = Lv.26 만렙 진 엔딩 모달
+let galaxySlain = localStorage.getItem("sg2_andromeda_eaten") === "1"; // 안드로메다 은하 포식 완료 기록
 let startTime = 0;
 let perks = { magnet:0, speed:0, shield:0, xp:0, sat:0, slow:0, wave:0, crit:0, dodge:0, spawn:0, inv:0, chain:0 };
 let awakened = {};
@@ -957,12 +961,16 @@ let tClock = 0;
 let camZoom = 1.38;
 let bgOffX = 0, bgOffY = 0;
 let comets = [];
-let capturedPlanets = [];
 let regenTimer = 0;
 let shards = []; // 박치기/파괴 시 튀어나오는 흡수 가능한 미니 파편들
 let healCore = null; // 체력 40% 이하일 때만 뜨는 긴급 회복 코어 (+20 HP, 동시 1개)
 const healCoreImg = new Image();
 healCoreImg.src = "heal-core.png";
+// 🐎 말머리성운 실사 스프라이트 (Lv.25~26 안드로메다 은하 × 적 블랙홀 충돌 → 적 블랙홀 폭발 + 3초 범위 슬로우)
+const NEBULA_IMG = new Image();
+NEBULA_IMG.src = "horsehead.png";
+let nebulaZones = []; // 활성 말머리성운 범위 { x, y, r, life, maxLife } — 반경 안 천체만 0.42× 슬로우 (동시 최대 3개)
+let nebulaSlowTimer = 0; // 가장 오래 남은 성운 범위의 잔여 시간(초) — 표시·검증용 (실제 슬로우 판정은 엔티티별 범위 포함 여부)
 let ambientRocks = []; // 내 중력권 주위를 도는 작은 암석/조각들
 let activeTraits = {}; // 선택한 천체 특성 (5/10/15단계)
 let traitQueue = []; // 진화 직후 열릴 특성 모달 큐
@@ -1058,7 +1066,7 @@ function openTraitChoice(stageNum) {
   });
   document.getElementById("traitModal").classList.add("show");
 }
-// 22단계 개별 카메라 줌 테이블 (레벨 하나만 바꿔도 다른 레벨에 영향 없음!)
+// 23단계 개별 카메라 줌 테이블 (레벨 하나만 바꿔도 다른 레벨에 영향 없음!)
 const ZOOM_BY_STAGE = [
   1.38,  // Lv.1  소행성     (r=8.3)
   1.28,  // Lv.2  명왕성     (r=10.1)
@@ -1081,9 +1089,12 @@ const ZOOM_BY_STAGE = [
   0.030, // Lv.19 적색거성   (r=747.3)
   0.020, // Lv.20 초거성     (r=1120.9)
   0.023, // Lv.21 중성자별   (r=450.0)
-  0.020  // Lv.22 블랙홀     (r=400.0)
+  0.020, // Lv.22 블랙홀     (r=400.0)
+  0.018  // Lv.23 안드로메다 은하 (r=6800.0, 확장 슬롯 · 인덱스 0~21 영향 없음)
 ];
 const targetZoom = () => ZOOM_BY_STAGE[Math.min(player.stage, ZOOM_BY_STAGE.length - 1)] || 1.0;
+// 🌌 Lv.26 만렙(블랙홀 bhLv 4단계) = 안드로메다 은하 포식 가능 상태
+const isMaxLv = () => player.stage >= 21 && (player.bhLv || 0) >= 4;
 
 function updateHud() {
   const st = STAGES[player.stage];
@@ -1141,16 +1152,70 @@ function updateHud() {
   document.getElementById("bestStage").textContent = String(bestStage);
 }
 
+// 내 천체 실제 반지름 (블랙홀 Lv.22~26: 400 / 500 / 600 / 700 / 800)
+function getPlayerR() {
+  if (player.stage === 21) return 400 + Math.min(4, Math.max(0, player.bhLv || 0)) * 100;
+  return STAGES[player.stage].r;
+}
+
+// 🌌 23단계 최종 위험요소 · 안드로메다 은하 전용 스폰 (화면 내 동시 최대 1개)
+function spawnGalaxy(guaranteed = false) {
+  const st = STAGES[22];
+  const pad = st.r + 12;
+  const worldHalfW = (W / 2) / Math.max(0.008, camZoom);
+  const worldHalfH = (H / 2) / Math.max(0.008, camZoom);
+  const minX = W / 2 - worldHalfW - pad;
+  const maxX = W / 2 + worldHalfW + pad;
+  const minY = H / 2 - worldHalfH - pad;
+  const maxY = H / 2 + worldHalfH + pad;
+  const side = Math.floor(Math.random() * 4);
+  let x, y;
+  if (side === 0) { x = minX + Math.random() * (maxX - minX); y = minY; }
+  else if (side === 1) { x = maxX; y = minY + Math.random() * (maxY - minY); }
+  else if (side === 2) { x = minX + Math.random() * (maxX - minX); y = maxY; }
+  else { x = minX; y = minY + Math.random() * (maxY - minY); }
+  const ang = Math.atan2(H / 2 - y, W / 2 - x) + (Math.random() - 0.5) * 0.4;
+  const speed = 0.55 + Math.random() * 0.6;
+  entities.push({
+    x, y,
+    vx: Math.cos(ang) * speed,
+    vy: Math.sin(ang) * speed,
+    stage: 22,
+    bhTier: -1,
+    bhStep: -1,
+    bhAte: 0,
+    bhScale: null,
+    r: st.r,
+    rot: Math.random() * Math.PI * 2,
+    vrot: 0.0022 + Math.random() * 0.0014 // 천천히 회전
+  });
+  floats.push({
+    x: player.x, y: player.y - getPlayerR() - 60,
+    text: isMaxLv() ? (appLang === "ko" ? "🌌 안드로메다 은하 출현! (포식 가능)" : "🌌 Andromeda Galaxy appeared! (EDIBLE)")
+                   : (appLang === "ko" ? "🌌 안드로메다 은하 출현!" : "🌌 Andromeda Galaxy appeared!"),
+    life: guaranteed ? 2.6 : 2.0, col: "#fde68a"
+  });
+}
+
 function spawnEntity(initial = false) {
   const pS = player.stage;
+  // 🌌 안드로메다 은하: Lv.25(블랙홀 4단계, bhLv===3)에서만 자연 스폰 — 동시 최대 1개, 출현율 0.8%
+  if (pS === 21 && (player.bhLv || 0) === 3 && !initial && Math.random() < 0.008) {
+    let galaxyCnt = 0;
+    for (let gi = 0; gi < entities.length; gi++) if (entities[gi].stage === 22) galaxyCnt++;
+    if (galaxyCnt < 1) {
+      spawnGalaxy(false);
+      return;
+    }
+  }
   // 78% 확률로 내 단계 이하 (작거나 같은 크기! 잘 먹히게), 22% 확률로 1~2단계 더 큰 위험 천체
   let s;
   if (pS >= 21) {
-    s = Math.floor(Math.random() * 21);
+    s = (!initial && Math.random() < 0.08) ? 21 : Math.floor(Math.random() * 21); // 블랙홀 구간 적 블랙홀 8%!
   } else if (pS === 20) {
-    // 중성자별 구간 전용: 블랙홀 8% / 나보다 작은 천체 32% / 빈 공간 60%
+    // 중성자별 구간 전용: 블랙홀 6.5% / 나보다 작은 천체 33.5% / 빈 공간 60%
     const r20 = Math.random();
-    if (r20 < 0.08) {
+    if (r20 < 0.065) {
       s = 21;
     } else if (r20 < 0.40) {
       s = 15 + Math.floor(Math.random() * 6); // 태양(16)~중성자별(21), 정확히 5단계 아래까지!
@@ -1165,8 +1230,12 @@ function spawnEntity(initial = false) {
     const maxStepUp = (pS === 11) ? 5 : 6;
     const maxAllowed = Math.min(20, pS + maxStepUp);
     const rareRoll = Math.random();
-    if (!initial && rareRoll < 0.0048 && pS >= 9) {
-      s = 21; // 초희귀 블랙홀 (Lv.10 천왕성부터 등장, 레벨별 크기 자동 스케일링!)
+    const bhRate = pS >= 18 ? 0.06 : (pS >= 16 ? 0.05 : (pS >= 14 ? 0.04 : 0.03)); // Lv.10~14:3% / 15~16:4% / 17~18:5% / 19~20:6% / 21:6.5% / 22+:8%
+    if (!initial && rareRoll < bhRate && pS >= 9) {
+      let bhCnt = 0;
+      for (let bi = 0; bi < entities.length; bi++) if (entities[bi].stage === 21) bhCnt++;
+      if (bhCnt >= 2) return; // Lv.20 이하 적 블랙홀 동시 최대 2개!
+      s = 21; // 적 블랙홀 (Lv.10부터 단계적 출현율 상승, 레벨별 5단계 성장!)
     } else if (!initial && rareRoll < 0.04) {
       s = Math.floor(Math.random() * (maxAllowed + 1)); // 0 ~ maxAllowed 랜덤 깜짝 출현!
     } else if (roll < edibleRate) {
@@ -1181,7 +1250,17 @@ function spawnEntity(initial = false) {
   if (pS === 12 && s !== 21 && s > 17) s = 17; // 갈색왜성 구간: 일반 천체 적색거성(18) 이상 차단 → 황색거성(17)까지 (블랙홀 21은 허용!)
   if (s !== 21 && s >= pS + 7) s = pS + 6; // 최종 안전 가드 (블랙홀 21은 허용!)
   const st = STAGES[s];
-  const pad = st.r + 12;
+  const isBh = s === 21;
+  const bhTier = isBh ? (Math.random() < 0.45 ? 0 : (Math.random() < 0.7 ? 1 : 2)) : -1;
+  const pLv = pS + 1;
+  const bhScale = !isBh ? null
+    : (pLv >= 22 ? [400, 500, 600, 700, 800]
+    : (pLv >= 19 ? [300, 400, 450, 500, 550]
+    : (pLv >= 17 ? [150, 200, 250, 290, 340]
+    : (pLv >= 15 ? [80, 90, 100, 110, 120]
+    : [10, 15, 20, 40, 60]))));
+  const bhR = isBh ? bhScale[bhTier] : 0;
+  const pad = (isBh ? bhR : st.r) + 12; // 실제 스폰 크기 기준으로 pad 계산 (Lv.10~18 블랙홀 즉사 버그 수정!)
   let x, y;
   const worldHalfW = (W / 2) / Math.max(0.008, camZoom);
   const worldHalfH = (H / 2) / Math.max(0.008, camZoom);
@@ -1204,27 +1283,22 @@ function spawnEntity(initial = false) {
   }
   const speed = 0.55 + Math.random() * 1.1;
   const ang = Math.atan2(H / 2 - y + (Math.random() - 0.5) * H * 0.7, W / 2 - x + (Math.random() - 0.5) * W * 0.7);
-  const isBh = s === 21;
-  const bhTier = isBh ? (Math.random() < 0.45 ? 0 : (Math.random() < 0.7 ? 1 : 2)) : -1;
-  const pLv = pS + 1;
-  const bhR = !isBh ? 0
-    : (pLv >= 19 ? [300, 400, 450][bhTier]
-    : (pLv >= 17 ? [150, 200, 250][bhTier]
-    : (pLv >= 15 ? 100
-    : [10, 15, 20][bhTier])));
   entities.push({
     x, y,
     vx: Math.cos(ang) * speed,
     vy: Math.sin(ang) * speed,
     stage: s,
     bhTier,
+    bhStep: bhTier,
+    bhAte: 0,
+    bhScale,
     r: isBh ? bhR : st.r * (0.94 + Math.random() * 0.08),
     rot: Math.random() * Math.PI * 2,
     vrot: (Math.random() - 0.5) * 0.02
   });
 }
 
-function checkLevelUp(pr = STAGES[player.stage].r) {
+function checkLevelUp(pr = getPlayerR()) {
   if (pausedForPerk || pausedForModal) return false;
   const _canLevelAfterBh = () => {
     const readyAwk = AWAKEN_RECIPES.some(r => !awakened[r.id] && r.req.every(id => (perks[id] || 0) >= 3));
@@ -1252,9 +1326,12 @@ function checkLevelUp(pr = STAGES[player.stage].r) {
     if (navigator.vibrate) try { navigator.vibrate([25, 25, 50]); } catch (e) {}
     if (player.stage === 21 && !winShown) {
       winShown = true;
+      winModalMode = "bh";
+      applyWinModalText();
       const sec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
       document.getElementById("winEat").textContent = String(eatCount);
-      document.getElementById("winTime").textContent = `${sec}초`;
+      document.getElementById("winTime").textContent = appLang === "ko" ? `${sec}초` : `${sec}s`;
+      pausedForPerk = true; // 블랙홀 진화 모달을 읽는 동안 게임 일시정지 (진 엔딩 모달과 동일)
       setTimeout(() => document.getElementById("winModal").classList.add("show"), 700);
     } else if (player.stage < 21) {
       const nextLvNum = player.stage + 1;
@@ -1271,6 +1348,24 @@ function checkLevelUp(pr = STAGES[player.stage].r) {
     player.hp = Math.min(maxHp, player.hp + 20);
     floats.push({ x: player.x, y: player.y - pr - 10, text: `Lv.${22 + player.bhLv}!`, life: 1.2, col: "#c084fc" });
     playEvolve();
+    if (player.bhLv >= 4) {
+      // 🌌 Lv.26 만렙 달성 → 즉시 진 엔딩(우주 정복 완료) + 안드로메다 은하 포식 가능 전환
+      floats.push({ x: player.x, y: player.y - pr - 34, text: "🌌 안드로메다 포식 가능!", life: 2.8, col: "#fde047" });
+      if (!entities.some(e => e.stage === 22)) spawnGalaxy(true); // 아직 없으면 가까운 바깥쪽에 1개 확정 등장
+      updateHud();
+      if (!finaleShown) {
+        finaleShown = true;
+        winModalMode = "finale";
+        applyWinModalText();
+        const sec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+        document.getElementById("winEat").textContent = String(eatCount);
+        document.getElementById("winTime").textContent = appLang === "ko" ? `${sec}초` : `${sec}s`;
+        pausedForPerk = true; // 진 엔딩 모달을 읽는 동안 게임 일시정지
+        window._finalePerkPending = true; // 모달 닫은 뒤 스킬 선택 열기
+        setTimeout(() => document.getElementById("winModal").classList.add("show"), 650);
+      }
+      return true;
+    }
     updateHud();
     openPerkChoice();
     return true;
@@ -1439,6 +1534,9 @@ function startGame() {
   playing = true;
   pausedForPerk = false;
   winShown = false;
+  finaleShown = false;
+  winModalMode = "bh";
+  window._finalePerkPending = false;
   window._bhPerkShown = false;
   startTime = Date.now();
   eatCount = 0;
@@ -1453,8 +1551,12 @@ function startGame() {
   ambientRocks = [];
   shakeAmt = 0;
   traitRegenTimer = 0;
+  regenTimer = 0;
+  window._cometCd = 0;
   waveTimer = 0;
   waveRings = [];
+  nebulaZones = [];
+  nebulaSlowTimer = 0;
   player = { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, stage: 0, xp: 0, hp: 100, inv: 0, bounce: 0 };
   camZoom = targetZoom();
   entities = [];
@@ -1538,19 +1640,72 @@ canvas.addEventListener("pointercancel", () => { dragging = false; });
 
 // NASA급 실사 질감 오프스크린 텍스처 캐시 (60fps 무지연)
 
-// 실제 NASA급 포토 리얼리스틱 행성 사진 스프라이트 (0..18)
+// 실제 NASA급 포토 리얼리스틱 행성 사진 스프라이트 (0..20)
 const PLANET_IMGS = {};
 for (let i = 0; i < 21; i++) {
   const img = new Image();
   img.src = `planets/s${i}.png`;
   PLANET_IMGS[i] = img;
 }
+// 🌌 23단계 안드로메다 은하 실사 나선은하 스프라이트 (512px RGBA 투명 누끼)
+const GALAXY_IMG = new Image();
+GALAXY_IMG.src = "planets/s22.png";
 
 
 function drawBody(x, y, r, stage, rot, isPlayer) {
   const st = STAGES[stage];
   ctx.save();
   ctx.translate(x, y);
+
+  // 🌌 23단계 최종 위험요소 · 안드로메다 은하: 원형 클립 없이 s22.png 나선은하 전체를 천천히 회전 렌더 (shadowBlur 0회!)
+  if (st.kind === "galaxy") {
+    const spriteHalf = r / 0.64; // 스프라이트 내 나선은하 외곽(정규화 반지름 0.64)이 r에 닿도록
+    ctx.save();
+    ctx.rotate(rot);
+    if (GALAXY_IMG.complete && GALAXY_IMG.naturalWidth > 0) {
+      ctx.drawImage(GALAXY_IMG, -spriteHalf, -spriteHalf, spriteHalf * 2, spriteHalf * 2);
+    } else {
+      // 이미지 로딩 전 폴백: 황금-보라 나선 원반
+      const gg = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      gg.addColorStop(0, "rgba(254,240,138,0.95)");
+      gg.addColorStop(0.4, "rgba(192,132,252,0.55)");
+      gg.addColorStop(1, "rgba(30,27,75,0)");
+      ctx.fillStyle = gg;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    if (!isPlayer) {
+      const pulse = 0.5 + 0.5 * Math.sin(tClock * 3.2);
+      const izoom = Math.max(0.02, camZoom);
+      if (isMaxLv()) {
+        // Lv.26 만렙: 황금 펄스 링 + "포식 가능" 시각 힌트
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (1.05 + pulse * 0.05), 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(253,224,71,${0.55 + pulse * 0.4})`;
+        ctx.lineWidth = Math.max(1.8, (2.2 + pulse * 1.6) / izoom);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (1.20 + pulse * 0.08), 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(254,240,138,${0.2 + pulse * 0.24})`;
+        ctx.lineWidth = Math.max(1.2, 1.4 / izoom);
+        ctx.stroke();
+        const fs = 13 / izoom;
+        ctx.save();
+        ctx.font = `800 ${fs}px Pretendard, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 3.2 / izoom;
+        ctx.strokeStyle = "rgba(2, 6, 23, 0.9)";
+        ctx.fillStyle = "#fde047";
+        const lbl = appLang === "ko" ? "✦ 포식 가능 ✦" : "✦ EDIBLE ✦";
+        ctx.strokeText(lbl, 0, -r * 1.26);
+        ctx.fillText(lbl, 0, -r * 1.26);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+    return;
+  }
 
   // 파란색 테두리 띠 제거 (실사 천체·블랙홀 깔끔 표시)
 
@@ -1894,7 +2049,18 @@ function step() {
   if (playing) {
     // 진화할수록 카메라 부드럽게 줌아웃 (시점이 점점 뒤로!)
     camZoom += (targetZoom() - camZoom) * 0.15;
-    const pr = STAGES[player.stage].r * (1 + player.bounce * 0.14);
+    // 🐎 말머리성운 범위 수명 (3초 = 180프레임 @60fps · 일시정지 중에는 멈춤)
+    if (!pausedForPerk && !pausedForModal) {
+      for (let zi = nebulaZones.length - 1; zi >= 0; zi--) {
+        nebulaZones[zi].life -= 1 / 60;
+        if (nebulaZones[zi].life <= 1e-9) nebulaZones.splice(zi, 1);
+      }
+      nebulaSlowTimer = 0;
+      for (let zi = 0; zi < nebulaZones.length; zi++) {
+        if (nebulaZones[zi].life > nebulaSlowTimer) nebulaSlowTimer = nebulaZones[zi].life;
+      }
+    }
+    const pr = getPlayerR() * (1 + player.bounce * 0.14);
     // 💚 나노 재생 / 👑 은하 연쇄 폭발 (5초마다 HP 자동 회복!)
     if (((perks.regen || 0) > 0 || awakened.galaxy) && player.hp > 0 && player.hp < maxHp) {
       regenTimer += 1;
@@ -1934,7 +2100,7 @@ function step() {
           const d = Math.hypot(dx, dy) || 1;
           if (d < pRange) {
             const falloff = 1 - d / pRange;
-            if (en.stage <= player.stage || player.stage === 21) {
+            if (en.stage <= player.stage || (player.stage === 21 && (en.stage !== 22 || isMaxLv()))) {
               en.vx -= (dx / d) * pullPower * falloff;
               en.vy -= (dy / d) * pullPower * falloff;
             } else {
@@ -1969,11 +2135,46 @@ function step() {
     ctx.translate(W / 2 + shkX, H / 2 + shkY);
     ctx.scale(camZoom, camZoom);
     ctx.translate(-W / 2, -H / 2);
+    // 🐎 말머리성운 범위(3초): 서서히 부풀며 페이드인 → 유지 → 페이드아웃 + 은은한 원형 경계/안개 글로우 (shadowBlur 0회!)
+    for (let zi = 0; zi < nebulaZones.length; zi++) {
+      const nz = nebulaZones[zi];
+      const nProg = 1 - Math.max(0, nz.life) / nz.maxLife; // 0 → 1 (3초 경과율)
+      const nFadeIn = Math.min(1, nProg / 0.14);
+      const nFadeOut = Math.min(1, Math.max(0, nz.life) / 0.65);
+      const nAlpha = 0.72 * Math.min(nFadeIn, nFadeOut);
+      if (nAlpha <= 0.004) continue;
+      const nGrow = Math.min(1, nProg / 0.16);
+      const zr = nz.r * (0.80 + 0.20 * (1 - Math.pow(1 - nGrow, 3))); // 0.80R → R로 부풀 듯 등장
+      const zInvZoom = 1 / Math.max(0.01, camZoom);
+      ctx.save();
+      ctx.translate(nz.x, nz.y);
+      // 자홍빛 안개 글로우 (원형 · 범위 밖으로 새지 않음)
+      const zg = ctx.createRadialGradient(0, 0, zr * 0.18, 0, 0, zr);
+      zg.addColorStop(0, `rgba(244,114,182,${(nAlpha * 0.18).toFixed(3)})`);
+      zg.addColorStop(0.62, `rgba(192,132,252,${(nAlpha * 0.13).toFixed(3)})`);
+      zg.addColorStop(0.9, `rgba(232,121,249,${(nAlpha * 0.10).toFixed(3)})`);
+      zg.addColorStop(1, "rgba(244,114,182,0)");
+      ctx.fillStyle = zg;
+      ctx.beginPath(); ctx.arc(0, 0, zr, 0, Math.PI * 2); ctx.fill();
+      // 실사 말머리성운 이미지
+      if (NEBULA_IMG.complete && NEBULA_IMG.naturalWidth > 0) {
+        const hs = zr * 1.06;
+        ctx.globalAlpha = nAlpha;
+        ctx.drawImage(NEBULA_IMG, -hs, -hs, hs * 2, hs * 2);
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+    }
     if (!pausedForPerk && !pausedForModal) {
       // 플레이어 부드러운 이동 (초광속 추진 + 트레이드오프 특성 반영)
       const baseEase = awakened.horizon ? 0.26 : ((perks.speed || 0) >= 3 ? 0.22 : Math.min(0.20, 0.14 * (1 + (perks.speed || 0) * 0.09)));
       const traitSpdMul = (activeTraits.solarwind ? 1.25 : 1) * (activeTraits.unstable ? 0.92 : 1);
-      const moveEase = Math.min(0.32, baseEase * traitSpdMul);
+      let moveEase = Math.min(0.32, baseEase * traitSpdMul);
+      // 🐎 말머리성운 범위 안에 들어온 플레이어도 적 천체와 똑같이 0.21× 슬로우 (기존 0.42× 대비 2배 더 느림!)
+      for (let zi = 0; zi < nebulaZones.length; zi++) {
+        const nz = nebulaZones[zi];
+        if (nz.life > 0 && Math.hypot(player.x - nz.x, player.y - nz.y) < nz.r) { moveEase *= 0.21; break; }
+      }
       player.x += (player.tx - player.x) * moveEase;
       player.y += (player.ty - player.y) * moveEase;
       player.bounce *= 0.84;
@@ -2033,6 +2234,7 @@ function step() {
         for (let ei = 0; ei < entities.length; ei++) {
           const en = entities[ei];
           if (en.stage > player.stage && player.stage !== 21) continue;
+          if (en.stage === 22 && !isMaxLv()) continue; // 안드로메다 은하는 Lv.26 전까지 내 중력에 끌리지 않음
           const rdx = ax - en.x, rdy = ay - en.y;
           const rd = Math.hypot(rdx, rdy) || 1;
           if (rd < rockGravR) {
@@ -2107,7 +2309,7 @@ function step() {
         en.rot += en.vrot;
 
         // 중력 자석 (-15% 너프) + 자성 핵/중력 그물 특성 + 블랙홀 궁극 흡입!
-        if (player.stage === 21 || en.stage <= player.stage) {
+        if ((player.stage === 21 && (en.stage !== 22 || isMaxLv())) || en.stage <= player.stage) {
           const dx = player.x - en.x, dy = player.y - en.y;
           const d = Math.hypot(dx, dy) || 1;
           const magEvo = (perks.magnet || 0) >= 3;
@@ -2133,10 +2335,13 @@ function step() {
           // 🌀 큰 위험 천체의 실제 중력 끌어당김! (은근한 슬링샷/긴장감)
           const gdx = en.x - player.x, gdy = en.y - player.y;
           const gd = Math.hypot(gdx, gdy) || 1;
-          const gRange = en.r * 4.4;
+          const gRange = en.stage === 21 ? Math.max(en.r * 6.0, pr * 6.5) : en.r * 4.4;
           if (gd < gRange && gd > pr + en.r * 0.9) {
             const gResist = activeTraits.biosphere ? 0.65 : 1;
-            const gForce = (1 - gd / gRange) * (0.28 + Math.min(0.28, (en.stage - player.stage) * 0.05)) * gResist;
+            // 모든 적 블랙홀은 레벨/크기와 무관하게 가장 큰 블랙홀 기준(최대 기본 세기 0.56 × 3.0)으로 동일하게 흡입!
+            const gBase = en.stage === 21 ? 0.56 : (0.28 + Math.min(0.28, (en.stage - player.stage) * 0.05));
+            const bhGravMul = en.stage === 21 ? 3.0 : 1;
+            const gForce = (1 - gd / gRange) * gBase * gResist * bhGravMul;
             if (activeTraits.solarwind && gd < en.r * 2.2) {
               // 항성풍 추진: 아주 가까울 때 약한 척력으로 밀어내기
               en.vx -= (gdx / gd) * 0.06;
@@ -2152,28 +2357,39 @@ function step() {
 
         // 🕳️ 적 블랙홀(stage 21, 소/중/대): 자석 10% 강도로 주변 행성·파편·더 작은 블랙홀까지 포식!
         if (!pausedForPerk && !pausedForModal && en.stage === 21) {
-          const bhRange = en.r * 3.8; // 크기(300/400/520)에 비례하는 진짜 블랙홀 흡입 범위!
+          const bhRange = Math.max(en.r * 3.8, pr * 6.5); // 작은 블랙홀도 큰 애처럼 주변 행성·파편을 확실히 빨아들임!
           for (let oi = entities.length - 1; oi >= 0; oi--) {
             if (oi === i) continue;
             const other = entities[oi];
             if (!other) continue;
             // 블랙홀끼리는 더 큰 블랙홀만 작은 블랙홀을 삼킴!
+            if (other.stage === 22) continue; // 적 블랙홀은 안드로메다 은하를 먹거나 끌지 못함
             if (other.stage === 21 && other.r >= en.r - 1) continue;
             const bdx = en.x - other.x, bdy = en.y - other.y;
             const bd = Math.hypot(bdx, bdy) || 1;
             if (bd < en.r + other.r * 0.55) {
+              const sc = en.bhScale || [10, 15, 20, 40, 60];
               if (other.stage === 21) {
-                en.r = Math.min(720, en.r + Math.max(12, other.r * 0.14)); // 병합 시 쪼그라듦 버그 수정!
+                const nextStep = Math.min(4, (en.bhStep ?? en.bhTier ?? 0) + 1);
+                en.bhStep = nextStep;
+                en.r = sc[nextStep];
                 spawnPlanetBurst(other.x, other.y, other.r * 1.15, "#a855f7", "#020617");
-                floats.push({ x: en.x, y: en.y - en.r - 8, text: "블랙홀 병합!", life: 0.9, col: "#d8b4fe" });
+                floats.push({ x: en.x, y: en.y - en.r - 8, text: `블랙홀 병합! (${nextStep + 1}/5)`, life: 0.9, col: "#d8b4fe" });
               } else {
+                en.bhAte = (en.bhAte || 0) + 1;
+                if (en.bhAte % 3 === 0 && (en.bhStep ?? en.bhTier ?? 0) < 4) {
+                  const nextStep = (en.bhStep ?? en.bhTier ?? 0) + 1;
+                  en.bhStep = nextStep;
+                  en.r = sc[nextStep];
+                  floats.push({ x: en.x, y: en.y - en.r - 8, text: `블랙홀 성장! (${nextStep + 1}/5)`, life: 0.85, col: "#c084fc" });
+                }
                 spawnShards(other.x, other.y, 3, other.stage, other.r);
                 spawnPlanetBurst(other.x, other.y, other.r * 0.85, "#7e22ce", "#0f172a");
               }
               entities.splice(oi, 1);
               if (oi < i) i--;
             } else if (bd < bhRange) {
-              const bPull = (1 - bd / bhRange) * 0.2904; // 0.242 -> +20%
+              const bPull = (1 - bd / bhRange) * 0.3485; // 0.2904 -> +20%
               other.vx += (bdx / bd) * bPull;
               other.vy += (bdy / bd) * bPull;
             }
@@ -2185,16 +2401,99 @@ function step() {
             if (sd2 < en.r + sh2.r) {
               shards.splice(si2, 1);
             } else if (sd2 < bhRange) {
-              sh2.vx += (sdx2 / sd2) * 0.2904;
-              sh2.vy += (sdy2 / sd2) * 0.2904;
+              sh2.vx += (sdx2 / sd2) * 0.3485; // 0.2904 -> +20%
+              sh2.vy += (sdy2 / sd2) * 0.3485;
+            }
+          }
+        }
+
+        // 🌌 안드로메다 은하(stage 22): 주변 행성·파편·적 블랙홀을 중력으로 끌어당겨 포식!
+        if (!pausedForPerk && !pausedForModal && en.stage === 22) {
+          const galRange = en.r * 1.9;
+          const galCore = en.r * 0.72;
+          for (let oi = entities.length - 1; oi >= 0; oi--) {
+            if (oi === i) continue;
+            const other = entities[oi];
+            if (!other || other.stage === 22) continue; // 다른 안드로메다 은하는 제외
+            const gdx2 = en.x - other.x, gdy2 = en.y - other.y;
+            const gd2 = Math.hypot(gdx2, gdy2) || 1;
+            if (other.stage === 21) {
+              // 적 블랙홀은 안드로메다에 가까이 오면 먹히지 않고 강하게 튕겨 나감! (Lv.24 이하)
+              // 💥 Lv.25~26: 부딪힌 적 블랙홀은 튕겨 나가지 않고 그 자리에서 대폭발하며 소멸 + 말머리성운 3초 범위 슬로우
+              const bounceR = en.r * 0.92 + other.r;
+              if (gd2 < bounceR) {
+                if (player.stage === 21 && (player.bhLv || 0) >= 3) {
+                  const bx = other.x, by = other.y, br = other.r;
+                  // 1) 적 블랙홀 대폭발: 보라·자홍·백금 다중 링 + 파편
+                  for (let k = 0; k < 3; k++) {
+                    spawnPlanetBurst(bx, by, br * (1.25 + k * 0.45), k % 2 === 0 ? "#c084fc" : "#f472b6", "#ffffff");
+                  }
+                  spawnBurst(bx, by, 36, "#f472b6");
+                  spawnBurst(bx, by, 28, "#c084fc");
+                  spawnBurst(bx, by, 22, "#ffffff");
+                  burstRings.push({ x: bx, y: by, r: br * 0.5, maxR: br * 5.2, life: 1, col: "#f472b6" });
+                  burstRings.push({ x: bx, y: by, r: br * 0.3, maxR: br * 7.0, life: 0.85, col: "#e879f9" });
+                  burstRings.push({ x: bx, y: by, r: br * 0.9, maxR: br * 2.4, life: 0.95, col: "#ffffff", fill: true });
+                  shakeAmt = Math.max(shakeAmt, 26);
+                  haptic([25, 30, 45, 30, 110]);
+                  tone(180, 42, 0.5, "sawtooth", 0.16);
+                  tone(660, 90, 0.4, "triangle", 0.12);
+                  // 2) 폭발 지점에 말머리성운 3초 범위 생성 (동시 최대 3개 · 중복 폭발 스팸 방지)
+                  nebulaZones.push({ x: bx, y: by, r: Math.max(5400, br * 14.4), life: 7.0, maxLife: 7.0 });
+                  if (nebulaZones.length > 3) nebulaZones.splice(0, nebulaZones.length - 3);
+                  nebulaSlowTimer = Math.max(nebulaSlowTimer, 7.0);
+                  floats.push({ x: bx, y: by - Math.max(br * 1.4, 300), text: appLang === "ko" ? "🐎 말머리성운! 7초 슬로우" : "🐎 Horsehead Nebula! 7s Slow", life: 2.2, col: "#f472b6" });
+                  // 3) 적 블랙홀은 그 자리에서 소멸 (튕겨 나가지 않음)
+                  entities.splice(oi, 1);
+                  if (oi < i) i--;
+                } else {
+                  // Lv.24 이하: 기존처럼 보라색 충격파 링과 함께 강하게 튕겨 나감
+                  const nx = -(gdx2 / gd2), ny = -(gdy2 / gd2);
+                  const pushOut = bounceR - gd2 + 24;
+                  other.x += nx * pushOut;
+                  other.y += ny * pushOut;
+                  other.vx = nx * 8.5;
+                  other.vy = ny * 8.5;
+                  burstRings.push({ x: other.x, y: other.y, r: other.r * 0.6, maxR: other.r * 2.4, life: 0.7, col: "#c084fc" });
+                }
+              }
+              continue;
+            }
+            if (gd2 < galCore + other.r * 0.4) {
+              spawnShards(other.x, other.y, 2, other.stage, other.r);
+              spawnPlanetBurst(other.x, other.y, other.r * 0.9, "#fde68a", "#7c3aed");
+              entities.splice(oi, 1);
+              if (oi < i) i--;
+            } else if (gd2 < galRange) {
+              const gPull2 = (1 - gd2 / galRange) * 0.42;
+              other.vx += (gdx2 / gd2) * gPull2;
+              other.vy += (gdy2 / gd2) * gPull2;
+            }
+          }
+          for (let si2 = shards.length - 1; si2 >= 0; si2--) {
+            const sh2 = shards[si2];
+            const sdx2 = en.x - sh2.x, sdy2 = en.y - sh2.y;
+            const sd2 = Math.hypot(sdx2, sdy2) || 1;
+            if (sd2 < galCore + sh2.r) {
+              shards.splice(si2, 1);
+            } else if (sd2 < galRange) {
+              sh2.vx += (sdx2 / sd2) * 0.42;
+              sh2.vy += (sdy2 / sd2) * 0.42;
             }
           }
         }
 
         // 시간 감속장 (👑 시공 정지: -30% 감속 / ★진화 -18% / Lv.2 -12% / Lv.1 -6%)
-        const slowMul = (en.stage > player.stage && ((perks.slow || 0) > 0 || awakened.timestop))
+        const skillSlowMul = (en.stage > player.stage && ((perks.slow || 0) > 0 || awakened.timestop))
           ? (awakened.timestop ? 0.70 : (perks.slow >= 3 ? 0.82 : (perks.slow >= 2 ? 0.88 : 0.94)))
           : 1;
+        // 🐎 말머리성운 범위(AoE) 슬로우: 활성 성운 반경 안에 들어온 천체만 0.21× (기존 0.42× 대비 2배 더 느림 · 하한 0.14)
+        let inNebulaSlow = false;
+        for (let zi = 0; zi < nebulaZones.length; zi++) {
+          const nz = nebulaZones[zi];
+          if (nz.life > 0 && Math.hypot(en.x - nz.x, en.y - nz.y) < nz.r) { inNebulaSlow = true; break; }
+        }
+        const slowMul = inNebulaSlow ? Math.max(0.14, skillSlowMul * 0.21) : skillSlowMul;
         const stageSpd = Math.min(1, 0.5 + player.stage * 0.08) * 0.90;
         // 1~22단계 계단 없이 매끄럽게 이어지는 줌 연동 속도 곡선!
         const zoomSpd = Math.min(26, Math.max(1, Math.pow(1 / Math.max(0.02, camZoom), 0.85)));
@@ -2228,6 +2527,70 @@ function step() {
             if (Math.abs(dw - wr.r) < en.r + 10) { hitBySat = true; break; }
           }
         }
+      }
+
+      // 🌌 안드로메다 은하 전용 충돌 처리 (Lv.22~25 최종 위험요소 / Lv.26 포식 가능)
+      if (en.stage === 22) {
+        const gdist = Math.hypot(en.x - player.x, en.y - player.y);
+        if (gdist < pr + en.r * 0.78) {
+          if (isMaxLv()) {
+            // Lv.26 만렙: 포식 성공! 초호화 폭발 + EXP/흡수 보너스
+            entities.splice(i, 1);
+            galaxySlain = true;
+            try { localStorage.setItem("sg2_andromeda_eaten", "1"); } catch (_) {}
+            eatCount += 60;
+            player.xp += 2600;
+            player.bounce = 1;
+            shakeAmt = Math.max(shakeAmt, 22);
+            haptic([30, 40, 30, 40, 90]);
+            flashEl.classList.add("on");
+            setTimeout(() => flashEl.classList.remove("on"), 220);
+            for (let k = 0; k < 4; k++) {
+              spawnPlanetBurst(en.x, en.y, en.r * (1.1 + k * 0.4), k % 2 === 0 ? "#fde68a" : "#c084fc", "#7c3aed");
+            }
+            spawnBurst(en.x, en.y, 90, "#fef08a");
+            spawnBurst(en.x, en.y, 60, "#c084fc");
+            spawnBurst(en.x, en.y, 60, "#7dd3fc");
+            floats.push({ x: player.x, y: player.y - pr - 44, text: "🌌 안드로메다 흡수!!", life: 2.8, col: "#fde68a" });
+            floats.push({ x: player.x, y: player.y - pr - 72, text: appLang === "ko" ? "우주 정복 완료 · 흡수 +60 · EXP +2600" : "COSMOS CONQUERED · +60 Ate · EXP +2600", life: 2.6, col: "#fef08a" });
+            playEvolve();
+            updateHud();
+            continue;
+          } else if (player.inv <= 0) {
+            // Lv.22~25: 위험요소! 닿으면 -95 HP + 강한 반동 (포획 행성 방어·특성과 무관하게 baseDmg 95 고정)
+            const gDmg = 95;
+            player.hp = Math.max(0, player.hp - gDmg);
+            floats.push({ x: player.x, y: player.y - pr - 10, text: `⚠️ 안드로메다 충돌! -${gDmg} HP`, life: 1.7, col: "#f87171" });
+            haptic([50, 30, 90]);
+            shakeAmt = Math.max(shakeAmt, 18);
+            flashEl.classList.add("on");
+            setTimeout(() => flashEl.classList.remove("on"), 170);
+            spawnBurst(player.x, player.y, 28, "#f87171");
+            playHit();
+            player.inv = awakened.fortress ? 115 : 70;
+            const pushAng = Math.atan2(player.y - en.y, player.x - en.x);
+            const pushDist = Math.max(240, pr * 5.5);
+            const _wHW2 = (W / 2) / Math.max(0.008, camZoom) - 20;
+            const _wHH2 = (H / 2) / Math.max(0.008, camZoom) - 24;
+            player.tx = Math.max(W / 2 - _wHW2, Math.min(W / 2 + _wHW2, player.x + Math.cos(pushAng) * pushDist));
+            player.ty = Math.max(H / 2 - _wHH2 + 40, Math.min(H / 2 + _wHH2, player.y + Math.sin(pushAng) * pushDist));
+            // 안드로메다 은하도 반동으로 크게 밀려남
+            en.x += Math.cos(pushAng + Math.PI) * pr * 0.9;
+            en.y += Math.sin(pushAng + Math.PI) * pr * 0.9;
+            en.vx = Math.cos(pushAng + Math.PI) * 1.2;
+            en.vy = Math.sin(pushAng + Math.PI) * 1.2;
+            updateHud();
+            if (player.hp <= 0) {
+              playing = false;
+              document.getElementById("overStage").textContent = `${player.stage + 1 + (player.bhLv || 0)} / 26`;
+              document.getElementById("overEat").textContent = String(eatCount);
+              refreshShopUI();
+              recordTop5(player.stage + 1, eatCount);
+              document.getElementById("overModal").classList.add("show");
+            }
+          }
+        }
+        continue;
       }
 
       const dist = Math.hypot(en.x - player.x, en.y - player.y);
@@ -2272,7 +2635,10 @@ function step() {
           } else if ((perks.xp || 0) === 1) {
             xpBonus = Math.random() < 0.20 ? 1 : 0;
           }
-          let gainXp = (en.stage === player.stage ? 3 : (en.stage === player.stage - 1 ? 2 : 1)) + xpBonus;
+          const baseXp = (en.stage === 21 && player.stage >= 21)
+            ? [3, 4, 5, 6, 7][Math.min(4, Math.max(0, en.bhStep ?? en.bhTier ?? 0))]
+            : (en.stage === player.stage ? 3 : (en.stage === player.stage - 1 ? 2 : 1));
+          let gainXp = baseXp + xpBonus;
           const critChance = awakened.superring ? 0.18 : ((perks.crit || 0) >= 3 ? 0.16 : ((perks.crit || 0) >= 2 ? 0.11 : ((perks.crit || 0) === 1 ? 0.06 : 0)));
           if (critChance > 0 && Math.random() < critChance) gainXp *= 2;
           let traitXpMul = 1;
@@ -2320,25 +2686,6 @@ function step() {
             continue;
           }
           // 더 큰 천체와 충돌!
-          const _readyCap = capturedPlanets.find(c => !c.respawn || c.respawn <= 0);
-        if (_readyCap) {
-          _readyCap.respawn = 180; // 3초 후 재생성
-          spawnShards(player.x, player.y, 2, _readyCap.stage, _readyCap.r + 4);
-          spawnPlanetBurst(player.x, player.y, _readyCap.r + 6, STAGES[_readyCap.stage].c1, STAGES[_readyCap.stage].c2);
-          // 🪐 행성 포획 피해 감소 차등 적용: Lv.1 -60% / Lv.2 -70% / ★위성 군단 -80% / 👑초신성 링 -90%
-          const satLv = perks.sat || 1;
-          const reducePct = awakened.superring ? 90 : (satLv >= 3 ? 80 : (satLv === 2 ? 70 : 60));
-          let _redDmg = (en.stage === 21
-            ? (en.r <= 25 ? 24 : (en.r <= 110 ? 36 : (en.r <= 260 ? 48 : 60)))
-            : (18 + Math.min(42, (en.stage - player.stage) * 6))) * (1 - reducePct / 100);
-          if (activeTraits.magcore) _redDmg *= 1.1;
-          if (activeTraits.crust) _redDmg *= 0.78;
-          _redDmg = Math.max(1, Math.round(_redDmg));
-          player.hp = Math.max(0, player.hp - _redDmg);
-          floats.push({ x: player.x, y: player.y - pr - 8, text: `🛡️ -${reducePct}% (-${_redDmg} HP)`, life: 1.0, col: "#38bdf8" });
-          player.inv = 32;
-          playEat(_readyCap.stage);
-        } else {
           let _dmg = en.stage === 21
             ? (en.r <= 25 ? 24 : (en.r <= 110 ? 36 : (en.r <= 260 ? 48 : 60)))
             : (18 + Math.min(42, (en.stage - player.stage) * 6));
@@ -2348,7 +2695,6 @@ function step() {
           haptic(45);
           shakeAmt = Math.max(shakeAmt, 9);
           floats.push({ x: player.x, y: player.y - pr - 6, text: `-${_dmg} HP`, life: 1.0, col: "#f87171" });
-        }
           player.inv = awakened.fortress ? 115 : 70;
           const pushAng = Math.atan2(player.y - en.y, player.x - en.x);
           const pushDist = activeTraits.collapse ? Math.max(46, pr * 1.55) : Math.max(90, pr * 3.1);
@@ -2376,7 +2722,7 @@ function step() {
     // 스폰 유지 (1~11단계: 11~19개 / 12~15단계: 22개 / 16~22단계: 최대 30개)
     const maxEntities = player.stage >= 15 ? 30 : (player.stage >= 11 ? 22 : Math.min(19, Math.round((11 + player.stage) * 0.90)));
     const spawnProb = player.stage >= 15 ? 0.20 : (player.stage >= 11 ? 0.14 : (player.stage < 4 ? 0.0585 : 0.0945));
-    if (entities.length < maxEntities && Math.random() < spawnProb) spawnEntity(false);
+    if (!pausedForPerk && !pausedForModal && entities.length < maxEntities && Math.random() < spawnProb) spawnEntity(false);
 
     // 각성 스킬 6종 초화려 pr 비례 고유 오라 이펙트! (소행성~중성자별~블랙홀 어디서든 웅장하게!)
     ctx.save();
@@ -2526,69 +2872,6 @@ function step() {
 
     ctx.restore();
 
-      // 🪐 포획된 실사 행성 공전 + 직접 충돌 방어 + 3초(180프레임) 자동 재생성!
-    if (capturedPlanets.length > 0) {
-      const orbitBoost = 1 + (perks.crit || 0) * 0.14;
-      const orbitDist = Math.max(pr + (44 + (perks.crit || 0) * 6), pr * (1.85 + (perks.crit || 0) * 0.12));
-      const baseAng = (Date.now() * 0.0009 * orbitBoost);
-      capturedPlanets.forEach((cp, idx) => {
-        const ang = baseAng + (Math.PI * 2 * idx) / capturedPlanets.length;
-        const cx = player.x + Math.cos(ang) * orbitDist;
-        const cy = player.y + Math.sin(ang) * orbitDist;
-        if (cp.respawn && cp.respawn > 0) {
-          cp.respawn -= 1;
-          // 3초 재생성 중 표시 (반투명 진행 원)
-          const prog = 1 - cp.respawn / 180;
-          ctx.save();
-          ctx.strokeStyle = "rgba(56,189,248,0.45)";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(cx, cy, Math.max(5, cp.r * 0.85), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
-          ctx.stroke();
-          ctx.restore();
-          if (cp.respawn <= 0) {
-            cp.respawn = 0;
-            floats.push({ x: cx, y: cy - 8, text: "✨ 재생성!", life: 0.7, col: "#7dd3fc" });
-          }
-          return;
-        }
-        // 큰 위험 천체와 직접 충돌 -> 포획 행성이 대신 부서지며 막아 주고 3초 뒤 재생성!
-        for (let ei = entities.length - 1; ei >= 0; ei--) {
-          const en = entities[ei];
-          if (en.stage > player.stage && Math.hypot(en.x - cx, en.y - cy) < en.r + cp.r + 3) {
-            spawnShards(cx, cy, 3, cp.stage, cp.r + 4);
-            spawnPlanetBurst(cx, cy, cp.r + 6, STAGES[cp.stage].c1, STAGES[cp.stage].c2);
-            floats.push({ x: cx, y: cy - 10, text: "🛡️ 대신 방어!", life: 0.95, col: "#38bdf8" });
-            // 위험 천체 튕겨내기
-            const angPush = Math.atan2(en.y - player.y, en.x - player.x);
-            const capPush = Math.max(18, pr * 0.55);
-            en.x += Math.cos(angPush) * capPush;
-            en.y += Math.sin(angPush) * capPush;
-            const capSpd = Math.max(1.2, Math.min(2.8, Math.hypot(en.vx, en.vy)));
-            en.vx = Math.cos(angPush) * capSpd;
-            en.vy = Math.sin(angPush) * capSpd;
-            cp.respawn = 180; // 정확히 3초 (60fps * 3)
-            playEat(cp.stage);
-            return;
-          }
-        }
-        // 궤도 연결선 + 실사 행성 스프라이트 그리기 (초광활 줌 최소 화면 11px 보정!)
-        const visCpR = Math.max(cp.r, 11 / Math.max(0.02, camZoom));
-        ctx.save();
-        ctx.strokeStyle = "rgba(56,189,248,0.28)";
-        ctx.lineWidth = Math.max(1, 1 / Math.max(0.02, camZoom));
-        ctx.beginPath(); ctx.moveTo(player.x, player.y); ctx.lineTo(cx, cy); ctx.stroke();
-        const img = PLANET_IMGS[cp.stage];
-        if (img && img.complete && img.naturalWidth > 0) {
-          const cdr = cp.stage === 10 ? visCpR * 2.4805 : visCpR; // 토성은 고리 포함 실사 스프라이트(구체 = visCpR)
-          ctx.drawImage(img, cx - cdr, cy - cdr, cdr * 2, cdr * 2);
-        } else {
-          ctx.fillStyle = STAGES[cp.stage].c1;
-          ctx.beginPath(); ctx.arc(cx, cy, visCpR, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.restore();
-      });
-    }
     // 🌀 중력 펄스 파동 링 그리기 (shadowBlur 제거 — 슬로우 완전 해결!)
     for (const c of comets) {
       const ca = Math.max(0, c.life * 0.72);
@@ -2785,6 +3068,12 @@ document.getElementById("retryBtn").addEventListener("click", startGame);
 document.getElementById("winRestartBtn").addEventListener("click", startGame);
 document.getElementById("keepBlackholeBtn").addEventListener("click", () => {
   document.getElementById("winModal").classList.remove("show");
+  if (window._finalePerkPending) {
+    window._finalePerkPending = false;
+    window._bhPerkShown = true;
+    openPerkChoice();
+    return;
+  }
   if (!window._bhPerkShown) {
     window._bhPerkShown = true;
     openPerkChoice();
@@ -2870,6 +3159,31 @@ document.addEventListener("pointerdown", () => {
 
 // 언어 전환 (KO / EN)
 const langBtnEl = document.getElementById("langBtn");
+// 클리어 모달 텍스트: "bh" = Lv.22 블랙홀 진화 / "finale" = Lv.26 만렙 우주 정복 진 엔딩
+function applyWinModalText() {
+  const isKo = appLang === "ko";
+  const fin = winModalMode === "finale";
+  const winH = document.querySelector("#winModal h2");
+  if (winH) winH.textContent = fin
+    ? (isKo ? "🌌 우주 정복 완료! — 진 엔딩" : "🌌 COSMOS CONQUERED — True Ending")
+    : (isKo ? "🕳️ 블랙홀 진화 완료!" : "🕳️ Black Hole Reached!");
+  const winP = document.querySelector("#winModal p");
+  if (winP) winP.innerHTML = fin
+    ? (isKo
+      ? "마침내 <b>Lv.26 만렙</b>에 도달했어요!<br/>모든 천체를 삼킨 <b>블랙홀</b>이 우주의 정점에 섰어요.<br/>이제 <b>안드로메다 은하</b>마저 포식할 수 있어요."
+      : "You reached <b>Lv.26 MAX</b>!<br/>Your <b>Black Hole</b> stands at the pinnacle of the cosmos.<br/>Even the <b>Andromeda Galaxy</b> is yours to devour.")
+    : (isKo
+      ? "드디어 빛조차 삼키는 <b>블랙홀</b>이 됐어요!<br/>이제 주변의 모든 별을 중력으로 빨아들여요."
+      : "You evolved into a <b>Black Hole</b>!<br/>Devour every star in the cosmos.");
+  const kb = document.getElementById("keepBlackholeBtn");
+  if (kb) kb.textContent = fin
+    ? (isKo ? "🌌 계속 탐험하기 (무한 모드)" : "🌌 Keep Exploring (Endless)")
+    : (isKo ? "계속 삼키기" : "Keep Devouring");
+  const wrb = document.getElementById("winRestartBtn");
+  if (wrb) wrb.textContent = isKo ? "처음부터 다시" : "Play Again";
+  const wel = document.getElementById("winEatLbl"); if (wel) wel.textContent = isKo ? "총 흡수" : "Absorbed";
+  const wtl = document.getElementById("winTimeLbl"); if (wtl) wtl.textContent = isKo ? "플레이 시간" : "Play Time";
+}
 function applyLangUI() {
   const isKo = appLang === "ko";
   if (langBtnEl) langBtnEl.textContent = isKo ? "EN" : "한";
@@ -2900,7 +3214,7 @@ function applyLangUI() {
   // 스플래시 / 도감 / 상점 / 클리어 / 게임오버 일괄 번역
   const sh = document.querySelector(".splash-hint"); if (sh) sh.textContent = isKo ? "터치하면 바로 시작" : "Tap to start";
   const st = document.querySelector(".splash-title"); if (st) st.textContent = isKo ? "우주 별 키우기" : "STAR GROW";
-  const codexTabsMap = { bodies: ["천체 22", "Bodies 22"], skills: ["스킬 12", "Skills 12"], evolved: ["진화 12", "Evolved 12"], recipes: ["각성·특성", "Awaken"], top5: ["TOP 5", "TOP 5"] };
+  const codexTabsMap = { bodies: ["천체 23", "Bodies 23"], skills: ["스킬 12", "Skills 12"], evolved: ["진화 12", "Evolved 12"], recipes: ["각성·특성", "Awaken"], top5: ["TOP 5", "TOP 5"] };
   document.querySelectorAll("[data-ctab]").forEach(btn => {
     const pair = codexTabsMap[btn.dataset.ctab];
     if (pair) btn.textContent = isKo ? pair[0] : pair[1];
@@ -2908,12 +3222,7 @@ function applyLangUI() {
   set("closeCodexBtn", isKo ? "닫기" : "Close");
   set("closeShopBtn", isKo ? "닫기" : "Close");
   const shopH = document.querySelector("#shopModal h2"); if (shopH) shopH.textContent = isKo ? "🛒 상점" : "🛒 Shop";
-  const winH = document.querySelector("#winModal h2"); if (winH) winH.textContent = isKo ? "🕳️ 블랙홀 진화 완료!" : "🕳️ Black Hole Reached!";
-  const winP = document.querySelector("#winModal p"); if (winP) winP.innerHTML = isKo
-    ? "드디어 빛조차 삼키는 <b>블랙홀</b>이 됐어요!<br/>이제 주변의 모든 별을 중력으로 빨아들여요."
-    : "You evolved into a <b>Black Hole</b>!<br/>Devour every star in the cosmos.";
-  set("continueBtn", isKo ? "계속 삼키기" : "Keep Devouring");
-  set("restartBtnWin", isKo ? "다시 시작" : "Play Again");
+  applyWinModalText();
   const ovH = document.querySelector("#overModal h2"); if (ovH) ovH.textContent = isKo ? "💥 충돌!" : "💥 Destroyed!";
   const ovP = document.querySelector("#overModal p"); if (ovP) ovP.innerHTML = isKo
     ? "너무 큰 천체와 부딪혀 흩어졌어요.<br/>나보다 작은 것부터 차근차근 흡수해 봐요!"
@@ -2965,6 +3274,9 @@ function returnToLobby() {
   pausedForModal = false;
   pausedForPerk = false;
   winShown = false;
+  finaleShown = false;
+  winModalMode = "bh";
+  window._finalePerkPending = false;
   traitQueue = [];
   ["settingsModal", "perkModal", "traitModal", "overModal", "winModal", "mySkillsModal", "codexModal", "shopModal"].forEach(mid => {
     document.getElementById(mid)?.classList.remove("show");
@@ -3021,8 +3333,7 @@ document.getElementById("optLangBtn")?.addEventListener("click", () => {
 document.getElementById("optBgmBtn")?.addEventListener("click", () => {
   bgmOn = !bgmOn;
   localStorage.setItem("sg2_bgm", bgmOn ? "on" : "off");
-  switchBgm(currentBgmMode);
-  if (bgmBtnEl) bgmBtnEl.textContent = bgmOn ? "🔊" : "🔇";
+  syncBgm(); // HUD 음악 버튼 아이콘도 syncBgm에서 🎵/🔕 로 통일
   syncOptBgmUI();
 });
 document.getElementById("optSfxBtn")?.addEventListener("click", () => {
@@ -3074,7 +3385,8 @@ function renderCodex(tab) {
   const box = document.getElementById("codexBody");
   if (currentCodexTab === "bodies") {
     box.innerHTML = `<div class="codex-grid">` + STAGES.map((st, idx) => {
-      const unlocked = (idx + 1) <= bestStage;
+      const unlocked = idx === 22 ? (bestStage >= 22 || galaxySlain) : (idx + 1) <= bestStage;
+      const isKoC = appLang === "ko";
       const giantOrb = (idx === 16 || idx === 17 || idx === 18)
         ? (idx === 16
           ? `<div style="width:44px;height:44px;border-radius:50%;margin:0 auto 5px;background:radial-gradient(circle,#fff 8%,#38bdf8 55%,#0284c7 100%);box-shadow:0 0 18px rgba(56,189,248,0.95);"></div>`
@@ -3082,7 +3394,9 @@ function renderCodex(tab) {
             ? `<div style="width:44px;height:44px;border-radius:50%;margin:0 auto 5px;background:radial-gradient(circle,#fff 8%,#facc15 55%,#ca8a04 100%);box-shadow:0 0 18px rgba(250,204,21,0.95);"></div>`
             : `<div style="width:44px;height:44px;border-radius:50%;margin:0 auto 5px;background:radial-gradient(circle,#fff 8%,#f87171 55%,#dc2626 100%);box-shadow:0 0 18px rgba(248,113,113,0.95);"></div>`)
         : "";
-      const thumb = idx === 21
+      const thumb = idx === 22
+        ? `<img src="planets/s22.png" alt="${st.name}" style="width:52px;height:52px;object-fit:contain;display:block;margin:-4px auto 2px;${unlocked ? "" : "filter:brightness(0.18) contrast(1.2);"}">`
+        : idx === 21
         ? `<div style="width:44px;height:44px;border-radius:50%;background:#02040a;margin:0 auto 5px;box-shadow:0 0 10px rgba(0,0,0,0.9);"></div>`
         : (giantOrb && unlocked
           ? giantOrb
@@ -3090,7 +3404,11 @@ function renderCodex(tab) {
       return `<div class="codex-card ${unlocked ? "unlocked" : ""}" style="text-align:center;">
         ${thumb}
         <div style="font-weight:800;color:${unlocked ? "#f8fafc" : "#64748b"};">${idx + 1}. ${unlocked ? st.name : "???"}</div>
-        <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${idx === 21 ? "MAX · 블랙홀" : `필요 EXP ${st.xp}`}</div>
+        <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${idx === 21
+          ? (isKoC ? "MAX · 블랙홀" : "MAX · Black Hole")
+          : (idx === 22
+            ? (isKoC ? (galaxySlain ? "포식 완료 · Lv.26" : "최종 위험요소 · Lv.22+") : (galaxySlain ? "Devoured · Lv.26" : "Final Threat · Lv.22+"))
+            : `필요 EXP ${st.xp}`)}</div>
       </div>`;
     }).join("") + `</div>`;
   } else if (currentCodexTab === "skills") {
