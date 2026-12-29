@@ -1224,6 +1224,60 @@ function spawnEntity(initial = false) {
   });
 }
 
+function checkLevelUp(pr = STAGES[player.stage].r) {
+  if (pausedForPerk || pausedForModal) return false;
+  const _canLevelAfterBh = () => {
+    const readyAwk = AWAKEN_RECIPES.some(r => !awakened[r.id] && r.req.every(id => (perks[id] || 0) >= 3));
+    if (readyAwk) return true;
+    const oA = PERK_POOL.filter(p => p.cat === "active" && (perks[p.id] || 0) > 0).length;
+    const oP = PERK_POOL.filter(p => p.cat === "passive" && (perks[p.id] || 0) > 0).length;
+    return PERK_POOL.some(p => {
+      const lv = perks[p.id] || 0;
+      if (lv >= 3) return false;
+      if (lv > 0) return true;
+      return p.cat === "active" ? oA < 4 : oP < 4;
+    });
+  };
+  const _needXp = STAGES[player.stage].xp;
+  if (player.stage < 21 && player.xp >= _needXp) {
+    player.xp -= _needXp;
+    player.stage += 1;
+    player.hp = Math.min(maxHp, player.hp + 20);
+    haptic([24, 30, 36]);
+    flashEl.classList.add("on");
+    setTimeout(() => flashEl.classList.remove("on"), 120);
+    spawnBurst(player.x, player.y, 34, player.stage === 21 ? "#c084fc" : "#fde047");
+    floats.push({ x: player.x, y: player.y - pr - 10, text: `진화! ${STAGES[player.stage].name}`, life: 1.4, col: "#fde047" });
+    playEvolve();
+    if (navigator.vibrate) try { navigator.vibrate([25, 25, 50]); } catch (e) {}
+    if (player.stage === 21 && !winShown) {
+      winShown = true;
+      const sec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+      document.getElementById("winEat").textContent = String(eatCount);
+      document.getElementById("winTime").textContent = `${sec}초`;
+      setTimeout(() => document.getElementById("winModal").classList.add("show"), 700);
+    } else if (player.stage < 21) {
+      const nextLvNum = player.stage + 1;
+      if (TRAIT_TIERS[nextLvNum]) traitQueue.push(nextLvNum);
+      updateHud();
+      openPerkChoice();
+      return true;
+    }
+    updateHud();
+    return true;
+  } else if (player.stage >= 21 && (player.bhLv || 0) < 4 && _canLevelAfterBh() && player.xp >= 700) {
+    player.xp -= 700;
+    player.bhLv = (player.bhLv || 0) + 1;
+    player.hp = Math.min(maxHp, player.hp + 20);
+    floats.push({ x: player.x, y: player.y - pr - 10, text: `Lv.${22 + player.bhLv}!`, life: 1.2, col: "#c084fc" });
+    playEvolve();
+    updateHud();
+    openPerkChoice();
+    return true;
+  }
+  return false;
+}
+
 function openPerkChoice() {
   pausedForPerk = true;
   const readyAwake = AWAKEN_RECIPES.filter(r =>
@@ -1962,6 +2016,7 @@ function step() {
           floats.push({ x: player.x, y: player.y - pr - 6, text: `+${axp} 조각흡수`, life: 0.55, col: "#e0f2fe" });
           ambientRocks.splice(ai, 1);
           updateHud();
+          if (checkLevelUp(pr)) break;
           continue;
         }
       }
@@ -2203,6 +2258,7 @@ function step() {
             playEat(en.stage);
             if (navigator.vibrate) try { navigator.vibrate(14); } catch (e) {}
             updateHud();
+            if (checkLevelUp(pr)) break;
             continue;
           }
           // 흡수 성공! (경험치 공명 + 특성 보정)
@@ -2252,53 +2308,7 @@ function step() {
           }
 
           // 진화 체크! (블랙홀 이후에도 보유/가능 스킬·진화·각성이 전부 풀강될 때까지 계속 레벨업!)
-          const _canLevelAfterBh = () => {
-            const readyAwk = AWAKEN_RECIPES.some(r => !awakened[r.id] && r.req.every(id => (perks[id] || 0) >= 3));
-            if (readyAwk) return true;
-            const oA = PERK_POOL.filter(p => p.cat === "active" && (perks[p.id] || 0) > 0).length;
-            const oP = PERK_POOL.filter(p => p.cat === "passive" && (perks[p.id] || 0) > 0).length;
-            return PERK_POOL.some(p => {
-              const lv = perks[p.id] || 0;
-              if (lv >= 3) return false;
-              if (lv > 0) return true;
-              return p.cat === "active" ? oA < 4 : oP < 4;
-            });
-          };
-          const _needXp = STAGES[player.stage].xp;
-          if (player.stage < 21 && player.xp >= _needXp) {
-            player.xp -= _needXp;
-            player.stage += 1;
-            player.hp = Math.min(maxHp, player.hp + 20);
-            haptic([24, 30, 36]);
-            flashEl.classList.add("on");
-            setTimeout(() => flashEl.classList.remove("on"), 120);
-            spawnBurst(player.x, player.y, 34, player.stage === 21 ? "#c084fc" : "#fde047");
-            floats.push({ x: player.x, y: player.y - pr - 10, text: `진화! ${STAGES[player.stage].name}`, life: 1.4, col: "#fde047" });
-            playEvolve();
-            if (navigator.vibrate) try { navigator.vibrate([25, 25, 50]); } catch (e) {}
-            if (player.stage === 21 && !winShown) {
-              winShown = true;
-              const sec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
-              document.getElementById("winEat").textContent = String(eatCount);
-              document.getElementById("winTime").textContent = `${sec}초`;
-              setTimeout(() => document.getElementById("winModal").classList.add("show"), 700);
-            } else if (player.stage < 21) {
-              const nextLvNum = player.stage + 1;
-              if (TRAIT_TIERS[nextLvNum]) traitQueue.push(nextLvNum);
-              updateHud();
-              openPerkChoice();
-              break;
-            }
-          } else if (player.stage >= 21 && (player.bhLv || 0) < 4 && _canLevelAfterBh() && player.xp >= 700) {
-            player.xp -= 700;
-            player.bhLv = (player.bhLv || 0) + 1;
-            player.hp = Math.min(maxHp, player.hp + 20);
-            floats.push({ x: player.x, y: player.y - pr - 10, text: `Lv.${22 + player.bhLv}!`, life: 1.2, col: "#c084fc" });
-            playEvolve();
-            updateHud();
-            openPerkChoice();
-            break;
-          }
+          if (checkLevelUp(pr)) break;
           updateHud();
         } else if (player.inv <= 0) {
           // 반동 회피 / 양자 위상 / 시공 정지 체크
@@ -2681,6 +2691,7 @@ function step() {
           floats.push({ x: sh.x, y: sh.y - 4, text: `+${sxp} EXP`, life: 0.55, col: "#fde68a" });
           shards.splice(si, 1);
           updateHud();
+          if (checkLevelUp(pr)) break;
           continue;
         }
         if (sh.life <= 0) { shards.splice(si, 1); continue; }
