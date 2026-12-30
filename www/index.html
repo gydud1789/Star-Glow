@@ -4,7 +4,522 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>행성 키우기</title>
-  <link rel="stylesheet" href="css/style.css" />
+<style>
+  :root {
+    --panel: rgba(8, 12, 26, 0.72);
+    --line: rgba(148, 163, 184, 0.22);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #03050c; color: var(--text);
+    font-family: Pretendard, -apple-system, BlinkMacSystemFont, sans-serif;
+    touch-action: none;
+  }
+  #game {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+  }
+
+  /* 상단 HUD */
+  .hud {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    padding: calc(10px + env(safe-area-inset-top)) 12px 0;
+    display: flex; flex-direction: column; gap: 7px;
+    pointer-events: none;
+  }
+  .hud-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 7px 12px; backdrop-filter: blur(8px);
+    display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  }
+  .stage-name { font-size: 14px; font-weight: 800; white-space: nowrap; }
+  .stage-sub { font-size: 11px; color: var(--accent); font-weight: 700; }
+  .xp-wrap {
+    width: 100%; height: 7px; border-radius: 99px; background: rgba(255,255,255,0.12);
+    overflow: hidden; margin-top: 2px;
+  }
+  .xp-fill {
+    height: 100%; width: 0%; border-radius: 99px;
+    background: linear-gradient(90deg, #38bdf8, #a78bfa, #f472b6);
+    transition: width 0.14s ease;
+  }
+  .right-hud { display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+  .hp-box {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 6px 10px; font-size: 14px; letter-spacing: 1px; backdrop-filter: blur(8px);
+  }
+  .icon-btn {
+    width: 36px; height: 36px; border-radius: 11px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font-size: 15px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    backdrop-filter: blur(8px);
+  }
+
+  .tip {
+    position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%;
+    transform: translateX(-50%); z-index: 8; pointer-events: none;
+    background: rgba(8, 12, 26, 0.72); border: 1px solid var(--line);
+    border-radius: 99px; padding: 6px 14px; font-size: 12px; color: #e2e8f0;
+    white-space: nowrap; backdrop-filter: blur(6px);
+  }
+  .flash {
+    position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 25;
+    transition: opacity 0.4s ease;
+  }
+  .flash.on { opacity: 0.65; transition: opacity 0.05s ease; }
+
+  /* 모달 */
+  .modal-bg {
+    position: fixed; inset: 0; z-index: 30;
+    background: rgba(2, 6, 20, 0.78); backdrop-filter: blur(7px);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-bg.show { display: flex; }
+  .modal {
+    width: 100%; max-width: 330px; border-radius: 20px;
+    background: rgba(12, 18, 36, 0.94); border: 1px solid rgba(148,163,184,0.3);
+    padding: 22px 20px; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+  }
+  .modal h2 { margin: 0 0 8px; font-size: 22px; }
+  .modal p { margin: 0 0 14px; font-size: 13px; color: #cbd5e1; line-height: 1.55; }
+  .modal-stat {
+    background: rgba(255,255,255,0.06); border-radius: 12px; padding: 10px 12px;
+    margin-bottom: 14px; font-size: 13px; display: flex; justify-content: space-around;
+  }
+  .modal-stat b { display: block; font-size: 17px; color: #fde047; margin-top: 2px; }
+  .btn {
+    width: 100%; height: 46px; border-radius: 13px; border: none;
+    background: linear-gradient(90deg, #38bdf8, #8b5cf6); color: #fff;
+    font-size: 15px; font-weight: 800; cursor: pointer; margin-top: 8px;
+  }
+  .btn.ghost {
+    background: rgba(255,255,255,0.08); color: #e2e8f0; border: 1px solid var(--line);
+  }
+  .perk-overlay-box {
+    width: 100%; max-width: 396px; display: flex; flex-direction: column; align-items: center; gap: 16px;
+    background: transparent; border: none; padding: 0; box-shadow: none; text-align: center;
+  }
+  .perk-overlay-box h2 { margin: 0; font-size: 22px; color: #f8fafc; text-shadow: 0 2px 12px rgba(0,0,0,0.8); }
+  .perk-overlay-box p { margin: 0; font-size: 13px; color: #cbd5e1; text-shadow: 0 1px 8px rgba(0,0,0,0.8); }
+  .perk-list { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 2px; }
+  .perk-card {
+    width: 100%; border: 1.5px solid rgba(56,189,248,0.72);
+    background: linear-gradient(165deg, rgba(16, 28, 56, 0.96), rgba(8, 14, 30, 0.96));
+    color: #f8fafc;
+    border-radius: 20px; padding: 26px 14px 18px; text-align: center; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 12px;
+    min-height: 238px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.65), 0 0 24px rgba(56,189,248,0.18);
+    transition: transform 0.12s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .perk-card:active { transform: scale(0.95); border-color: #fde047; box-shadow: 0 0 18px rgba(253,224,71,0.35); }
+  .perk-ico { font-size: 46px; line-height: 1; }
+  .perk-title { font-size: 16px; font-weight: 800; color: #f8fafc; }
+  .perk-desc { font-size: 12.5px; color: #cbd5e1; line-height: 1.45; margin-top: 4px; }
+  .perk-pick {
+    margin-top: 6px; width: 100%; padding: 8px 0; border-radius: 11px;
+    background: rgba(56,189,248,0.22); border: 1px solid rgba(56,189,248,0.5);
+    font-size: 12.5px; font-weight: 800; color: #bae6fd;
+  }
+  .perk-badges { display: flex; gap: 4px; flex-wrap: wrap; pointer-events: auto; }
+  .perk-badge {
+    background: rgba(56,189,248,0.18); border: 1px solid rgba(56,189,248,0.4);
+    border-radius: 8px; padding: 3px 7px; font-size: 11px; color: #e0f2fe;
+    cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  .perk-badge:active { transform: scale(0.92); filter: brightness(1.2); }
+  .perk-card.evolve {
+    border: 2px solid #c084fc;
+    background: linear-gradient(165deg, rgba(64, 24, 96, 0.96), rgba(26, 12, 46, 0.96));
+    box-shadow: 0 18px 44px rgba(0,0,0,0.7), 0 0 28px rgba(192,132,252,0.44);
+  }
+  .perk-card.evolve .perk-pick {
+    background: rgba(192,132,252,0.25); border-color: rgba(192,132,252,0.78); color: #f3e8ff;
+  }
+  .perk-badge.evolved {
+    background: rgba(168,85,247,0.28); border-color: #c084fc; color: #f3e8ff;
+  }
+  .perk-card.awake {
+    border: 2px solid #facc15;
+    background: linear-gradient(155deg, rgba(84, 58, 8, 0.96), rgba(38, 26, 4, 0.97), rgba(113, 63, 18, 0.95));
+    box-shadow: 0 20px 50px rgba(0,0,0,0.75), 0 0 38px rgba(250,204,21,0.58);
+  }
+  .perk-card.awake .perk-pick {
+    background: linear-gradient(90deg, rgba(250,204,21,0.42), rgba(245,158,11,0.38));
+    border-color: #fde047; color: #fefce8;
+  }
+  .perk-badge.awake {
+    background: rgba(250,204,21,0.28); border-color: #fde047; color: #fefce8;
+  }
+  .shop-btn {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 56px); bottom: auto; right: 12px;
+    z-index: 35; height: 34px; padding: 0 11px; border-radius: 999px;
+    border: 1px solid rgba(251,191,36,0.45);
+    background: rgba(15,23,42,0.78); backdrop-filter: blur(10px);
+    color: #fef08a; font-size: 12px; font-weight: 800; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.4);
+  }
+  .shop-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 13px; border-radius: 14px; text-align: left;
+    background: rgba(30,41,59,0.7); border: 1px solid rgba(148,163,184,0.22);
+    margin-bottom: 9px;
+  }
+  .shop-item-title { font-size: 14px; font-weight: 800; color: #f8fafc; }
+  .shop-item-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+  .shop-buy {
+    flex-shrink: 0; border: 0; border-radius: 10px; padding: 8px 12px;
+    font-size: 12px; font-weight: 800; cursor: pointer;
+    background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff;
+  }
+  .shop-buy.ad { background: linear-gradient(135deg, #38bdf8, #6366f1); }
+  .shop-buy:disabled { opacity: 0.48; cursor: default; }
+  .ad-banner {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    height: calc(50px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: rgba(2,6,23,0.92); border-top: 1px solid rgba(148,163,184,0.18);
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 11px; color: #64748b; z-index: 25; letter-spacing: 0.04em;
+  }
+  .ad-banner.hidden { display: none; }
+  .ad-banner.native-ads-hidden { display: none; }
+  .ad-toast {
+    position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    z-index: 40; max-width: 88vw; padding: 8px 14px; border-radius: 999px;
+    background: rgba(15,23,42,0.94); border: 1px solid rgba(253,224,71,0.6);
+    color: #fef08a; font-size: 11.5px; font-weight: 800; text-align: center;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.5); pointer-events: none;
+  }
+  .revive-btn {
+    width: 100%; border: 0; border-radius: 14px; padding: 12px 16px;
+    font-size: 14px; font-weight: 800; cursor: pointer; margin-bottom: 8px;
+    background: linear-gradient(135deg, #38bdf8, #6366f1); color: #fff;
+    box-shadow: 0 8px 22px rgba(56,189,248,0.28);
+  }
+  .revive-btn.ticket {
+    background: linear-gradient(135deg, #f59e0b, #ec4899);
+    box-shadow: 0 8px 22px rgba(245,158,11,0.25);
+  }
+  .btn-sub {
+    width: 100%; border: 1px solid rgba(148,163,184,0.28); border-radius: 12px;
+    padding: 10px 14px; background: rgba(30,41,59,0.7); color: #cbd5e1;
+    font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+
+  .codex-btn {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 56px); bottom: auto; right: 84px;
+    z-index: 35; height: 34px; padding: 0 11px; border-radius: 999px;
+    border: 1px solid rgba(56,189,248,0.45);
+    background: rgba(15,23,42,0.78); backdrop-filter: blur(10px);
+    color: #bae6fd; font-size: 12px; font-weight: 800; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.4);
+  }
+  body.landscape-preview {
+    position: fixed; top: 50%; left: 50%;
+    width: 100vh; height: 100vw;
+    transform: translate(-50%, -50%) rotate(90deg);
+    transform-origin: center center;
+    overflow: hidden;
+  }
+  .rot-btn {
+    display: none !important;
+    position: fixed; bottom: calc(env(safe-area-inset-bottom, 0px) + 60px); left: 50%; transform: translateX(-50%);
+    z-index: 30; padding: 7px 12px; border-radius: 999px;
+    border: 1px solid rgba(251,191,36,0.55); background: rgba(15,23,42,0.82);
+    color: #fde68a; font-size: 11.5px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.4);
+  }
+  .tab-row { display: flex; gap: 4px; margin: 10px 0 12px; }
+  .tab-btn {
+    flex: 1; padding: 6px 3px; border-radius: 9px; border: 1px solid rgba(148,163,184,0.25);
+    background: rgba(30,41,59,0.6); color: #94a3b8; font-size: 10px; font-weight: 800; cursor: pointer;
+    white-space: nowrap;
+  }
+  .tab-btn.active {
+    background: rgba(56,189,248,0.24); border-color: #38bdf8; color: #f0f9ff;
+  }
+  .codex-list {
+    max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 7px;
+    padding-right: 2px; text-align: left;
+  }
+  .codex-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+  }
+  .codex-card {
+    background: rgba(15,23,42,0.72); border: 1px solid rgba(148,163,184,0.2);
+    border-radius: 12px; padding: 8px 10px; font-size: 11.5px;
+  }
+  .codex-card.unlocked { border-color: rgba(56,189,248,0.45); background: rgba(14,116,144,0.16); }
+  .codex-card.awake-card { border-color: rgba(250,204,21,0.55); background: rgba(113,63,18,0.26); }
+
+
+  .hp-bar-wrap {
+    width: 96px; display: flex; flex-direction: column; gap: 3px;
+  }
+  .hp-bar-label {
+    font-size: 10px; font-weight: 800; color: #e2e8f0; text-align: right; letter-spacing: 0.02em;
+  }
+  .hp-bar-track {
+    width: 100%; height: 8px; border-radius: 99px; background: rgba(255,255,255,0.14); overflow: hidden;
+  }
+  .hp-bar-fill {
+    height: 100%; width: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, #10b981, #34d399);
+    transition: width 0.18s ease, background 0.25s ease;
+  }
+
+
+  .perk-cat {
+    display: inline-block;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 99px;
+    margin-bottom: 5px;
+    letter-spacing: 0.03em;
+  }
+  .perk-cat.active {
+    background: rgba(56, 189, 248, 0.22);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+  }
+  .perk-cat.passive {
+    background: rgba(52, 211, 153, 0.20);
+    color: #6ee7b7;
+    border: 1px solid rgba(52, 211, 153, 0.42);
+  }
+  .perk-cat.awaken {
+    background: rgba(192, 132, 252, 0.25);
+    color: #e9d5ff;
+    border: 1px solid rgba(192, 132, 252, 0.55);
+  }
+  .perk-ico { font-size: 28px !important; margin-bottom: 4px !important; }
+  .perk-name { font-size: 12px !important; line-height: 1.25 !important; }
+  .perk-desc { font-size: 10px !important; line-height: 1.3 !important; }
+
+
+  #perkList, .perk-list {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    max-width: 440px !important;
+  }
+  .perk-card {
+    min-height: 204px !important;
+    padding: 12px 7px !important;
+  }
+  .perk-card .perk-ico { font-size: 28px !important; margin-bottom: 4px !important; }
+  .perk-card .perk-title { font-size: 11.5px !important; line-height: 1.25 !important; word-break: keep-all; }
+  .perk-card .perk-desc { font-size: 9.8px !important; line-height: 1.32 !important; word-break: keep-all; }
+  .perk-card .perk-pick { font-size: 10px !important; padding: 5px 4px !important; }
+
+
+  .perk-card.trait {
+    border: 2px solid #38bdf8;
+    background: linear-gradient(160deg, rgba(14, 42, 74, 0.96), rgba(8, 22, 42, 0.97));
+    box-shadow: 0 18px 42px rgba(0,0,0,0.72), 0 0 26px rgba(56,189,248,0.3);
+  }
+  .perk-card.trait .perk-pick {
+    background: rgba(56,189,248,0.26); border-color: #7dd3fc; color: #e0f2fe;
+  }
+  .trait-pos { color: #86efac; font-weight: 700; display: block; margin-top: 2px; }
+  .trait-neg { color: #fca5a5; font-weight: 700; display: block; margin-top: 2px; }
+  .perk-badge.trait {
+    background: rgba(14,165,233,0.28); border-color: #7dd3fc; color: #e0f2fe;
+  }
+  .perk-pair {
+    font-size: 9px;
+    font-weight: 700;
+    color: rgba(203, 213, 225, 0.78);
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 6px;
+    padding: 3px 4px;
+    margin-top: 4px;
+    margin-bottom: 4px;
+    line-height: 1.25;
+    word-break: keep-all;
+  }
+  .perk-pair.owned {
+    color: #e9d5ff;
+    background: rgba(168, 85, 247, 0.25);
+    border: 1px solid rgba(192, 132, 252, 0.45);
+  }
+
+/* 상용급 스플래시 화면 */
+#splashScreen {
+  position: fixed; inset: 0; z-index: 9999;
+  background: radial-gradient(circle at 50% 42%, rgba(30,27,75,0.72), rgba(2,6,23,0.96)), url("nebula-bg.jpg") center/cover no-repeat;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; transition: opacity 0.45s ease, visibility 0.45s ease;
+  touch-action: manipulation; user-select: none; cursor: pointer;
+}
+#splashScreen.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+.splash-emblem {
+  position: relative; width: 132px; height: 132px;
+  display: flex; align-items: center; justify-content: center;
+  animation: splashPop 0.7s cubic-bezier(0.22,1,0.36,1) both;
+}
+.splash-ring {
+  position: absolute; inset: -12px; border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: rgba(250,204,21,0.92);
+  border-right-color: rgba(192,132,252,0.72);
+  border-bottom-color: rgba(56,189,248,0.68);
+  animation: splashSpin 2.6s linear infinite;
+}
+.splash-ring.inner {
+  inset: -4px; opacity: 0.65;
+  border-top-color: rgba(56,189,248,0.85);
+  border-left-color: rgba(240,171,252,0.75);
+  animation: splashSpinRev 1.9s linear infinite;
+}
+.splash-emblem img {
+  width: 112px; height: 112px; border-radius: 26px;
+  box-shadow: 0 12px 34px rgba(0,0,0,0.6), 0 0 28px rgba(168,85,247,0.45);
+  object-fit: cover;
+}
+.splash-title {
+  font-family: "Do Hyeon", "Pretendard", sans-serif;
+  font-size: 30px; letter-spacing: 2px; color: #f8fafc;
+  text-shadow: 0 4px 18px rgba(168,85,247,0.6);
+  animation: splashFadeUp 0.7s 0.12s ease both;
+}
+.splash-sub {
+  font-size: 12px; font-weight: 700; letter-spacing: 4px;
+  color: rgba(186,230,253,0.82); margin-top: -12px;
+  animation: splashFadeUp 0.7s 0.2s ease both;
+}
+.splash-bar-wrap {
+  width: 180px; height: 5px; border-radius: 999px;
+  background: rgba(255,255,255,0.14); overflow: hidden; margin-top: 8px;
+}
+.splash-bar {
+  width: 0%; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #c084fc, #facc15);
+  animation: splashFill 1.55s cubic-bezier(0.3,0.9,0.3,1) forwards;
+}
+.splash-hint { font-size: 11px; color: rgba(226,232,240,0.52); margin-top: -6px; }
+@keyframes splashSpin { to { transform: rotate(360deg); } }
+@keyframes splashSpinRev { to { transform: rotate(-360deg); } }
+@keyframes splashPop { from { opacity: 0; transform: scale(0.76); } to { opacity: 1; transform: scale(1); } }
+@keyframes splashFadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes splashFill { from { width: 0%; } to { width: 100%; } }
+/* 상용 게임 풀 로비 화면 */
+#startModal {
+  z-index: 400;
+  background: radial-gradient(circle at 50% 38%, rgba(30,27,75,0.68), rgba(2,6,23,0.92)), url("nebula-bg.jpg") center/cover no-repeat !important;
+  backdrop-filter: blur(4px);
+  padding: max(20px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+}
+#codexModal, #shopModal { z-index: 600; }
+.lobby-wrap {
+  width: min(100%, 400px); height: 100%; max-height: 760px;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  text-align: center;
+}
+.lobby-top {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.lobby-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  background: rgba(15,23,42,0.72); border: 1px solid rgba(148,163,184,0.28);
+  font-size: 12px; font-weight: 700; color: #e2e8f0;
+}
+.lobby-stats {
+  display: flex; gap: 6px;
+}
+.lobby-chip {
+  padding: 6px 10px; border-radius: 999px;
+  background: rgba(15,23,42,0.72); border: 1px solid rgba(148,163,184,0.25);
+  font-size: 11px; color: #cbd5e1; white-space: nowrap;
+}
+.lobby-chip b { color: #fde047; margin-left: 3px; }
+.lobby-hero {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; margin: auto 0;
+}
+.lobby-planet-stage {
+  position: relative; width: 176px; height: 176px;
+  display: flex; align-items: center; justify-content: center;
+}
+.lobby-orbit {
+  position: absolute; width: 224px; height: 68px; border-radius: 50%;
+  border: 1.5px solid rgba(125,211,252,0.45);
+  transform: rotate(-16deg); pointer-events: none;
+  box-shadow: 0 0 18px rgba(56,189,248,0.22);
+}
+.lobby-orbit.o2 {
+  width: 196px; height: 196px; border-style: dashed;
+  border-color: rgba(192,132,252,0.34);
+  animation: splashSpin 22s linear infinite;
+}
+.lobby-planet {
+  width: 136px; height: 136px; border-radius: 50%; object-fit: cover;
+  filter: drop-shadow(0 0 28px rgba(56,189,248,0.52));
+  animation: lobbyFloat 4.2s ease-in-out infinite;
+}
+.lobby-title {
+  font-family: "Do Hyeon", "Pretendard", sans-serif;
+  font-size: 38px; line-height: 1.05; letter-spacing: 1.5px; margin: 0;
+  background: linear-gradient(135deg, #f8fafc 20%, #bae6fd 60%, #fde047 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 6px 18px rgba(15,23,42,0.75));
+}
+.lobby-desc {
+  font-size: 13px; color: rgba(226,232,240,0.82); margin: -6px 0 0; line-height: 1.5;
+}
+.lobby-dock {
+  width: 100%; display: flex; flex-direction: column; gap: 10px;
+}
+.lobby-start-btn {
+  width: 100%; padding: 17px 20px; border: none; border-radius: 18px;
+  background: linear-gradient(135deg, #38bdf8 0%, #818cf8 52%, #c084fc 100%);
+  color: #0b1120; font-size: 18px; font-weight: 900; letter-spacing: 0.5px;
+  box-shadow: 0 12px 28px rgba(99,102,241,0.45), inset 0 1px 0 rgba(255,255,255,0.45);
+  cursor: pointer; transition: transform 0.14s ease, filter 0.14s ease;
+}
+.lobby-start-btn:active { transform: scale(0.97); filter: brightness(0.95); }
+.lobby-sub-row {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+}
+.lobby-sub-btn {
+  padding: 12px 14px; border-radius: 14px;
+  border: 1px solid rgba(148,163,184,0.32);
+  background: rgba(15,23,42,0.74); color: #f1f5f9;
+  font-size: 14px; font-weight: 700; cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.lobby-sub-btn:active { transform: scale(0.97); background: rgba(30,41,59,0.92); }
+.lobby-tip { font-size: 11px; color: rgba(148,163,184,0.75); margin-top: 2px; }
+@keyframes lobbyFloat { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-9px) rotate(6deg); } }
+/* 옵션(설정) 모달 */
+#settingsModal { z-index: 650; }
+.opt-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 14px; border-radius: 14px;
+  background: rgba(15,23,42,0.72); border: 1px solid rgba(148,163,184,0.22);
+  margin-bottom: 10px;
+}
+.opt-label { font-size: 14px; font-weight: 700; color: #f1f5f9; }
+.opt-btn {
+  padding: 7px 14px; border-radius: 10px; border: 1px solid rgba(125,211,252,0.45);
+  background: rgba(30,41,59,0.92); color: #bae6fd; font-size: 13px; font-weight: 800;
+  cursor: pointer; min-width: 82px;
+}
+.opt-btn.off { border-color: rgba(148,163,184,0.3); color: #94a3b8; }
+.opt-btn.danger { border-color: rgba(248,113,113,0.5); color: #fca5a5; }
+</style>
 </head>
 <body>
 <div id="splashScreen" aria-label="로딩 중">
@@ -21,16 +536,6 @@
 <canvas id="game"></canvas>
 <div class="flash" id="flash"></div>
 
-<!-- ⚡ 2단계: 인게임 액티브 스킬 버튼 (오른쪽 아래 · playing일 때만 표시) -->
-<button type="button" class="active-skill-btn" id="activeSkillBtn" aria-label="액티브 스킬">
-  <span class="active-ring" id="activeRing"></span>
-  <span class="active-core">
-    <span class="active-btn-ico" id="activeBtnIco">☄️</span>
-    <span class="active-btn-count" id="activeBtnCount">12s</span>
-    <span class="active-btn-name" id="activeBtnName">유성우</span>
-  </span>
-</button>
-
 <audio id="bgmLobby" src="bgm-lobby.mp3" loop preload="auto"></audio>
 <audio id="bgmSpace" src="bgm-space.mp3" loop preload="auto"></audio>
 <button type="button" class="codex-btn" id="openCodexBtn">📖 도감</button>
@@ -39,6 +544,7 @@
 <div class="ad-banner" id="adBanner">
   <span>AD · Google AdMob 배너 영역 (출시 시 실제 광고 연동)</span>
 </div>
+<div class="ad-toast" id="adToast" style="display:none;"></div>
 <div class="hud" id="hud" style="display:none;">
   <div class="hud-row">
     <div class="card" style="flex:1;">
@@ -57,23 +563,11 @@
     </div>
   </div>
   <div class="hud-row" style="justify-content:flex-start; flex-wrap:wrap;">
-    <div class="hud-mode-badge" id="hudModeBadge" style="display:none;"></div>
-    <div class="hud-mode-badge hud-diff-badge" id="hudDiffBadge" style="display:none;"></div>
     <div class="card" style="padding:4px 10px; border-radius:10px; font-size:11.5px; color:#cbd5e1; flex-direction:row; gap:10px;">
-      <span>흡수 <b id="eatCount">0</b> <span style="opacity:.72;">(총 <b id="totalEatCount">0</b>)</span></span>
-      <span>✦ <b id="hudRunShards">0</b> <span id="hudRunShardsUnit">별조각</span></span>
+      <span>흡수 <b id="eatCount">0</b></span>
       <span>최고 단계 <b id="bestStage">1</b>/26</span>
     </div>
     <div class="perk-badges" id="perkBadges"></div>
-  </div>
-  <!-- 👑 4단계: 보스 HP 바 (보스 출현 중에만 표시 · .hud 내부 flow 배치로 절대 안 겹침) -->
-  <div class="boss-hud" id="bossHudBar" style="display:none;">
-    <div class="boss-hud-top">
-      <span class="boss-hud-name" id="bossHudName"></span>
-      <span class="boss-hud-hp" id="bossHudHp"></span>
-    </div>
-    <div class="boss-hud-track"><div class="boss-hud-fill" id="bossHudFill"></div></div>
-    <div class="boss-hud-tip" id="bossHudTip"></div>
   </div>
 </div>
 
@@ -90,22 +584,6 @@
         <button type="button" class="lobby-chip" id="lobbyOptBtn" aria-label="옵션" style="cursor:pointer;color:#e2e8f0;font-weight:800;">⚙️</button>
       </div>
     </div>
-    <div class="lobby-meta-row">
-      <div class="lobby-shard-pill" id="lobbyShardPill">✦ <b id="lobbyShards">0</b> <span id="lobbyShardsUnit">별조각</span></div>
-      <div class="lobby-title-pill" id="lobbyTitlePill" style="display:none;"></div>
-    </div>
-    <div class="lobby-mode-row" id="lobbyModeRow">
-      <button type="button" class="mode-chip active" id="modeGeneralBtn">일반</button>
-      <button type="button" class="mode-chip" id="modeTodayBtn">오늘의 모드</button>
-    </div>
-    <div class="lobby-mode-desc" id="lobbyModeDesc"></div>
-    <div class="lobby-diff-row" id="lobbyDiffRow">
-      <button type="button" class="diff-chip active" id="diffNormalBtn" data-diff="normal">🟢 노말</button>
-      <button type="button" class="diff-chip locked" id="diffHardBtn" data-diff="hard">🔒 하드</button>
-      <button type="button" class="diff-chip locked" id="diffHellBtn" data-diff="hell">🔒 헬</button>
-    </div>
-    <div class="lobby-diff-desc" id="lobbyDiffDesc"></div>
-    <div class="lobby-toast" id="lobbyToast" style="display:none;"></div>
 
     <div class="lobby-hero">
       <div class="lobby-planet-stage">
@@ -119,12 +597,9 @@
 
     <div class="lobby-dock">
       <button type="button" class="lobby-start-btn" id="startBtn">🚀 우주 출발하기</button>
-      <div class="lobby-sub-row lobby-sub-row-5">
+      <div class="lobby-sub-row">
         <button type="button" class="lobby-sub-btn" id="lobbyCodexBtn">📖 도감</button>
         <button type="button" class="lobby-sub-btn" id="lobbyShopBtn">🛒 상점</button>
-        <button type="button" class="lobby-sub-btn lobby-active-btn" id="lobbyActiveBtn">⚡ 액티브</button>
-        <button type="button" class="lobby-sub-btn lobby-reward-btn" id="lobbyRewardsBtn"><span id="lobbyRewardsLbl">🎁 보상</span><span class="dot-badge" id="lobbyRewardsDot" style="display:none;"></span></button>
-        <button type="button" class="lobby-sub-btn lobby-skin-btn" id="lobbySkinsBtn">🎨 스킨</button>
       </div>
       <div class="lobby-tip" id="lobbyTip">드래그 이동 · 작은 별 흡수 · 큰 별 회피</div>
     </div>
@@ -140,7 +615,6 @@
       <div><span id="winEatLbl">총 흡수</span><b id="winEat">0</b></div>
       <div><span id="winTimeLbl">플레이 시간</span><b id="winTime">0초</b></div>
     </div>
-    <div class="shard-reward" id="winShards">+0 별조각</div>
     <button type="button" class="btn" id="keepBlackholeBtn">계속 삼키기</button>
     <button type="button" class="btn ghost" id="winRestartBtn">처음부터 다시</button>
   </div>
@@ -224,17 +698,6 @@
   </div>
 </div>
 
-<!-- ⚡ 액티브 스킬 모달 (로비) -->
-<div class="modal-bg" id="activeModal">
-  <div class="modal active-modal">
-    <h2 id="activeModalTitle">⚡ 액티브 스킬</h2>
-    <p id="activeModalSub">별조각으로 해금·강화하고, 게임 중 오른쪽 아래 버튼으로 발동!</p>
-    <div class="active-balance">✦ <b id="activeShardBalance">0</b> <span id="activeShardUnit">별조각</span></div>
-    <div class="active-list" id="activeList"></div>
-    <button type="button" class="btn-sub" id="closeActiveBtn" style="margin-top:10px;">닫기</button>
-  </div>
-</div>
-
 <!-- 옵션(설정) 모달 -->
 <div class="modal-bg" id="settingsModal">
   <div class="modal">
@@ -273,50 +736,3197 @@
       <div><span id="ovStageLbl">도달 단계</span><b id="overStage">1 / 26</b></div>
       <div><span id="ovEatLbl">흡수 수</span><b id="overEat">0</b></div>
     </div>
-    <div class="shard-reward" id="overShards">+0 별조각</div>
     <button type="button" class="revive-btn" id="reviveAdBtn">▶ 광고 보고 부활 (체력 100% · 무적 3초)</button>
     <button type="button" class="revive-btn ticket" id="reviveTicketBtn" style="display:none;">🎫 부활권 사용하여 부활 (0장)</button>
     <button type="button" class="btn" id="retryBtn">다시 도전</button>
   </div>
 </div>
 
-<!-- 🎁 3단계 보상 모달 (출석 / 일일 미션 / 업적) -->
-<div class="modal-bg" id="rewardsModal">
-  <div class="modal meta-modal">
-    <h2 id="rewardsTitle">🎁 보상</h2>
-    <div class="meta-balance">✦ <b id="rewardsBalance">0</b> <span id="rewardsUnit">별조각</span></div>
-    <div class="meta-tabs" id="rewardsTabs">
-      <button type="button" class="meta-tab active" id="rtAttendance" data-rtab="attendance">출석</button>
-      <button type="button" class="meta-tab" id="rtMissions" data-rtab="missions">미션</button>
-      <button type="button" class="meta-tab" id="rtAchievements" data-rtab="achievements">업적</button>
-    </div>
-    <div class="meta-body" id="rewardsBody"></div>
-    <button type="button" class="btn-sub" id="closeRewardsBtn" style="margin-top:10px;">닫기</button>
-  </div>
-</div>
+<!-- Google AdMob JS 래퍼 (Android Capacitor 네이티브에서만 호출 · 웹/원스토어 H5는 기존 폴백 유지) -->
+<script>
+/* ============================================================================
+ * 행성 키우기 · 광고 래퍼 (Google AdMob · Android Capacitor 네이티브 전용)
+ * ----------------------------------------------------------------------------
+ * · Android 앱(Capacitor.isNativePlatform() === true)에서만
+ *   @capacitor-community/admob 6.x 플러그인을 호출한다.
+ * · 웹 브라우저 / 원스토어 Web(AI Games) H5 에서는 아무 것도 하지 않는다.
+ *   (원스토어 H5 Game SDK 이벤트 훅과 기존 광고 버튼 폴백 동작은 그대로 유지)
+ *
+ * ■ 테스트 광고 / 무효 트래픽 방지 스위치
+ *   USE_TEST_ADS = false → release 빌드 기본값. 실제 AdMob 광고 단위(AD_UNITS)로 요청
+ *                          (모든 광고 요청에 isTesting: false 를 명시)
+ *   USE_TEST_ADS = true  → 디버그·검증 빌드. Google 공식 테스트 광고 단위로 요청
+ *                          (isTesting: true → 플러그인이 Google 테스트 광고 ID 사용)
+ *   TESTING_DEVICE_IDS    → 실제 광고 단위 그대로 두고 특정 기기만 테스트 광고로 보고 싶을 때
+ *                          adb logcat 에 찍히는 기기 해시 ID
+ *                          ("Use RequestConfiguration.Builder().setTestDeviceIds(...)") 를 넣는다.
+ *                          값이 있을 때만 initializeForTesting: true 로 초기화한다.
+ * ========================================================================== */
+(function () {
+  "use strict";
 
-<!-- 🎨 3단계 스킨 모달 (오라 / 트레일) -->
-<div class="modal-bg" id="skinsModal">
-  <div class="modal meta-modal">
-    <h2 id="skinsTitle">🎨 스킨</h2>
-    <div class="meta-balance">✦ <b id="skinsBalance">0</b> <span id="skinsUnit">별조각</span></div>
-    <div class="meta-tabs" id="skinsTabs">
-      <button type="button" class="meta-tab active" id="stAura" data-stab="aura">오라</button>
-      <button type="button" class="meta-tab" id="stTrail" data-stab="trail">트레일</button>
-    </div>
-    <div class="meta-body" id="skinsBody"></div>
-    <button type="button" class="btn-sub" id="closeSkinsBtn" style="margin-top:10px;">닫기</button>
-  </div>
-</div>
+  // ── 설정 ──────────────────────────────────────────────────────────────────
+  const USE_TEST_ADS = false;
+  const TESTING_DEVICE_IDS = [];
 
-<script src="js/data.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/render.js"></script>
-<script src="js/engine.js"></script>
-<script src="js/ads.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/meta.js"></script>
-<script src="js/meta-ui.js"></script>
-<script src="js/boss.js"></script>
+  const APP_ID = "ca-app-pub-4343922005587736~1983544663"; // 행성 키우기 (com.monodesk.stargrow)
+  const AD_UNITS = {
+    banner: "ca-app-pub-4343922005587736/5539646295",       // StarGrow_Banner
+    interstitial: "ca-app-pub-4343922005587736/6661156271", // StarGrow_Interstitial
+    rewarded: "ca-app-pub-4343922005587736/9095747922",     // StarGrow_Rewarded
+  };
+  // Google 공식 샘플 테스트 광고 단위 (USE_TEST_ADS = true 일 때만 사용)
+  const TEST_AD_UNITS = {
+    banner: "ca-app-pub-3940256099942544/6300978111",
+    interstitial: "ca-app-pub-3940256099942544/1033173712",
+    rewarded: "ca-app-pub-3940256099942544/5224354917",
+  };
+
+  // Android Capacitor 네이티브 앱에서만 AdMob 사용
+  const isNative = !!(
+    window.Capacitor &&
+    typeof window.Capacitor.isNativePlatform === "function" &&
+    window.Capacitor.isNativePlatform()
+  );
+  const admob = (isNative && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob) || null;
+  const enabled = !!(isNative && admob);
+
+  let initPromise = null;
+  let initialized = false;
+  let bannerState = "none"; // none | shown | hidden
+  let rewardWaiter = null;
+  let interstitialWaiter = null;
+
+  const unit = (kind) => (USE_TEST_ADS ? TEST_AD_UNITS[kind] : AD_UNITS[kind]);
+  const isTesting = () => !!USE_TEST_ADS;
+
+  function init() {
+    if (!enabled) return Promise.resolve(false);
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      try {
+        await admob.initialize({
+          initializeForTesting: TESTING_DEVICE_IDS.length > 0,
+          testingDevices: TESTING_DEVICE_IDS,
+        });
+        // 보상형: 보상 획득 / 닫힘
+        await admob.addListener("onRewardedVideoAdReward", () => {
+          if (rewardWaiter) rewardWaiter(true);
+        });
+        await admob.addListener("onRewardedVideoAdDismissed", () => {
+          if (rewardWaiter) rewardWaiter(false);
+        });
+        // 전면: 닫힘
+        await admob.addListener("interstitialAdDismissed", () => {
+          if (interstitialWaiter) interstitialWaiter();
+        });
+        initialized = true;
+        return true;
+      } catch (e) {
+        console.warn("[ads] AdMob initialize 실패", e);
+        initPromise = null; // 다음 호출 때 재시도
+        return false;
+      }
+    })();
+    return initPromise;
+  }
+
+  // ── 배너 ──────────────────────────────────────────────────────────────────
+  function showBanner() {
+    if (!enabled || !initialized || bannerState === "shown") return Promise.resolve();
+    const resume = bannerState === "hidden";
+    const req = resume
+      ? admob.resumeBanner()
+      : admob.showBanner({
+          adId: unit("banner"),
+          adSize: "ADAPTIVE_BANNER",
+          position: "BOTTOM_CENTER",
+          margin: 0,
+          isTesting: isTesting(),
+        });
+    return Promise.resolve(req)
+      .then(() => { bannerState = "shown"; })
+      .catch((e) => {
+        console.warn("[ads] 배너 표시 실패", e);
+        bannerState = resume ? "hidden" : "none";
+      });
+  }
+
+  function hideBanner() {
+    if (!enabled || !initialized || bannerState !== "shown") return Promise.resolve();
+    return admob.hideBanner()
+      .then(() => { bannerState = "hidden"; })
+      .catch((e) => { console.warn("[ads] 배너 숨김 실패", e); });
+  }
+
+  function setBannerVisible(visible) {
+    if (!enabled || !initialized) return Promise.resolve();
+    return visible ? showBanner() : hideBanner();
+  }
+
+  function removeBanner() {
+    if (!enabled || !initialized || bannerState === "none") return Promise.resolve();
+    bannerState = "none";
+    return admob.removeBanner().catch((e) => { console.warn("[ads] 배너 제거 실패", e); });
+  }
+
+  // ── 전면 광고 ─────────────────────────────────────────────────────────────
+  // 광고가 실제로 표시되어 닫힐 때 resolve(true). 로드 실패·미표시 시 resolve(false).
+  function showInterstitial() {
+    if (!enabled) return Promise.resolve(false);
+    return init().then(async (ok) => {
+      if (!ok) return false;
+      try {
+        await admob.prepareInterstitial({ adId: unit("interstitial"), isTesting: isTesting() });
+      } catch (e) {
+        console.warn("[ads] 전면 광고 로드 실패", e);
+        return false;
+      }
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = (shown) => {
+          if (done) return;
+          done = true;
+          interstitialWaiter = null;
+          clearTimeout(timer);
+          resolve(shown);
+        };
+        const timer = setTimeout(() => finish(true), 120000);
+        interstitialWaiter = () => finish(true);
+        admob.showInterstitial().catch((e) => {
+          console.warn("[ads] 전면 광고 표시 실패", e);
+          finish(false);
+        });
+      });
+    });
+  }
+
+  // ── 보상형 광고 ───────────────────────────────────────────────────────────
+  // 광고 끝까지 보고 보상을 받았을 때만 resolve(true). 조기 닫힘·로드 실패 시 resolve(false).
+  function showRewarded() {
+    if (!enabled) return Promise.resolve(false);
+    return init().then(async (ok) => {
+      if (!ok) return false;
+      try {
+        await admob.prepareRewardVideoAd({ adId: unit("rewarded"), isTesting: isTesting() });
+      } catch (e) {
+        console.warn("[ads] 보상형 광고 로드 실패", e);
+        return false;
+      }
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = (earned) => {
+          if (done) return;
+          done = true;
+          rewardWaiter = null;
+          clearTimeout(timer);
+          resolve(earned);
+        };
+        const timer = setTimeout(() => finish(false), 120000);
+        rewardWaiter = finish;
+        admob.showRewardVideoAd()
+          .then((reward) => { if (reward) finish(true); })
+          .catch((e) => {
+            console.warn("[ads] 보상형 광고 표시 실패", e);
+            finish(false);
+          });
+      });
+    });
+  }
+
+  window.GameAds = {
+    isNative: () => enabled,
+    init,
+    showBanner,
+    hideBanner,
+    setBannerVisible,
+    removeBanner,
+    showInterstitial,
+    showRewarded,
+    config: { USE_TEST_ADS, TESTING_DEVICE_IDS, APP_ID, AD_UNITS, TEST_AD_UNITS },
+  };
+})();
+</script>
+
+<script>
+const STAGES = [
+  { name: "소행성", r: 8.3, xp: 38, c1: "#cbd5e1", c2: "#64748b", kind: "rock" },
+  { name: "명왕성", r: 10.1, xp: 54, c1: "#e7e5e4", c2: "#78716c", kind: "rock" },
+  { name: "달", r: 12.1, xp: 72, c1: "#e2e8f0", c2: "#64748b", kind: "crater" },
+  { name: "수성", r: 13.0, xp: 92, c1: "#d6d3d1", c2: "#57534e", kind: "crater" },
+  { name: "화성", r: 14.8, xp: 116, c1: "#fb923c", c2: "#9a3412", kind: "planet" },
+  { name: "금성", r: 18.6, xp: 138, c1: "#fde68a", c2: "#d97706", kind: "planet" },
+  { name: "지구", r: 20.5, xp: 185, c1: "#38bdf8", c2: "#1d4ed8", kind: "planet" },
+  { name: "프록시마 b", r: 21.5, xp: 220, c1: "#f59e0b", c2: "#7c2d12", kind: "planet" },
+  { name: "해왕성", r: 24.0, xp: 255, c1: "#60a5fa", c2: "#1e3a8a", kind: "planet" },
+  { name: "천왕성", r: 26.6, xp: 290, c1: "#a5f3fc", c2: "#0891b2", kind: "ring" },
+  { name: "토성", r: 29.1, xp: 325, c1: "#fde68a", c2: "#b45309", kind: "ring" },
+  { name: "목성", r: 43.7, xp: 360, c1: "#fed7aa", c2: "#9a3412", kind: "planet" },
+  { name: "갈색왜성", r: 65.6, xp: 395, c1: "#c084fc", c2: "#581c87", kind: "planet" },
+  { name: "적색왜성", r: 98.4, xp: 430, c1: "#f87171", c2: "#7f1d1d", kind: "star" },
+  { name: "황색왜성", r: 147.6, xp: 480, c1: "#fef08a", c2: "#ca8a04", kind: "star" },
+  { name: "태양", r: 221.4, xp: 520, c1: "#fde047", c2: "#ea580c", kind: "star" },
+  { name: "청색거성", r: 332.1, xp: 555, c1: "#e0f2fe", c2: "#2563eb", kind: "star" },
+  { name: "황색거성", r: 498.2, xp: 590, c1: "#fef9c3", c2: "#d97706", kind: "star" },
+  { name: "적색거성", r: 747.3, xp: 625, c1: "#fdba74", c2: "#dc2626", kind: "star" },
+  { name: "초거성", r: 1120.9, xp: 650, c1: "#fb7185", c2: "#991b1b", kind: "star" },
+  { name: "중성자별", r: 450.0, xp: 660, c1: "#f8fafc", c2: "#94a3b8", kind: "pulsar" },
+  { name: "블랙홀", r: 400, xp: 700, c1: "#020617", c2: "#000000", kind: "blackhole" },
+  { name: "안드로메다 은하", r: 6800, xp: 0, c1: "#fde68a", c2: "#7c3aed", kind: "galaxy" }
+];
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const flashEl = document.getElementById("flash");
+
+let W = window.innerWidth, H = window.innerHeight;
+let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+let stars = [];
+let meteors = [];
+let nebulae = [];
+
+function initSpace() {
+  stars = Array.from({ length: 165 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: Math.random() * 1.7 + 0.35,
+    p: Math.random() * Math.PI * 2,
+    sp: Math.random() * 0.025 + 0.008,
+    col: Math.random() < 0.16 ? "#bae6fd" : (Math.random() < 0.12 ? "#fde68a" : "#ffffff")
+  }));
+  nebulae = [
+    { x: W * 0.22, y: H * 0.28, r: Math.max(W, H) * 0.38, col: "rgba(99, 102, 241, 0.13)" },
+    { x: W * 0.8, y: H * 0.68, r: Math.max(W, H) * 0.42, col: "rgba(56, 189, 248, 0.11)" },
+    { x: W * 0.55, y: H * 0.15, r: Math.max(W, H) * 0.32, col: "rgba(192, 132, 252, 0.10)" }
+  ];
+}
+
+let isLandscapePreview = false;
+function resize() {
+  if (isLandscapePreview) {
+    W = window.innerHeight; H = window.innerWidth;
+  } else {
+    W = window.innerWidth; H = window.innerHeight;
+  }
+  dpr = isLandscapePreview ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  initSpace();
+}
+document.getElementById("toggleLandBtn").addEventListener("click", () => {
+  isLandscapePreview = !isLandscapePreview;
+  document.body.classList.toggle("landscape-preview", isLandscapePreview);
+  document.getElementById("toggleLandBtn").textContent = isLandscapePreview ? "🔄 세로" : "🔄 가로";
+  resize();
+  if (playing) {
+    player.x = W / 2; player.y = H / 2;
+    player.tx = W / 2; player.ty = H / 2;
+  }
+});
+window.addEventListener("resize", resize);
+resize();
+
+// 저장값
+let bestStage = Number(localStorage.getItem("sg2_best_stage") || 1);
+let bestEat = Number(localStorage.getItem("sg2_best_eat") || 0);
+let sfxOn = localStorage.getItem("sg2_sfx") !== "off";
+let vibOn = localStorage.getItem("sg2_vib") !== "off";
+function haptic(ms) {
+  if (!vibOn) return;
+  try { if (navigator.vibrate) navigator.vibrate(ms); } catch(_) {}
+}
+
+document.getElementById("startBestStage").textContent = `${bestStage} / 26`;
+document.getElementById("startBestEat").textContent = String(bestEat);
+
+let audioCtx = null;
+function tone(f1, f2, dur, type = "sine", vol = 0.09) {
+  if (!sfxOn) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  try {
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    const now = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, now);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + dur);
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(now); o.stop(now + dur + 0.02);
+  } catch (e) {}
+}
+function playEat(stage) {
+  const f = 220 + stage * 35;
+  tone(f, f * 1.65, 0.11, "triangle", 0.11);
+}
+function playEvolve() {
+  [261, 329, 392, 523, 659].forEach((f, i) => {
+    setTimeout(() => tone(f, f * 1.03, 0.34, "triangle", 0.15), i * 65);
+  });
+}
+function playHit() {
+  tone(160, 48, 0.25, "sawtooth", 0.14);
+}
+
+const PERK_POOL = [
+  // ⚔️ 무기 (액티브 · 6종)
+  { id: "magnet", cat: "active", ico: "🧲", name: "중력 자석", desc: "작은 천체 흡입 · 비례 범위 (2중첩)", evIco: "🕳️", evName: "★ 블랙홀 코어", evDesc: "진화! 범위 pr×2.2 · 인력 강화" },
+  { id: "sat", cat: "active", ico: "🪐", name: "행성 포획", desc: "공전 방어 · 피해 -60%/-70% (2중첩)", evIco: "🛰️", evName: "★ 위성 군단", evDesc: "진화! 최대 4개 · 피해 -80%" },
+  { id: "wave", cat: "active", ico: "🔥", name: "플라즈마 파동", desc: "충격파 흡수 · 비례 범위 (2중첩)", evIco: "☀️", evName: "★ 솔라 플레어", evDesc: "진화! 빠른 주기 · 범위 pr+1.35×" },
+  { id: "chain", cat: "active", ico: "💥", name: "연쇄 붕괴", desc: "근접 1개 연쇄 · 비례 범위 (2중첩)", evIco: "🎆", evName: "★ 퀘이사 연쇄", evDesc: "진화! 주변 2개 연쇄 (pr×1.9)" },
+  { id: "slow", cat: "active", ico: "🧊", name: "시간 감속장", desc: "위험 -6%/-12% 감속 (2중첩)", evIco: "❄️", evName: "★ 절대 영도장", evDesc: "진화! 위험 -18% 감속" },
+  { id: "comet", cat: "active", ico: "🌀", name: "중력 펄스", desc: "파동으로 흡입·적 밀침 (2중첩)", evIco: "🌌", evName: "★ 중력 폭풍", evDesc: "진화! 넓은 범위 · 강한 척력" },
+  // 🛡️ 지원 (패시브 · 6종)
+  { id: "speed", cat: "passive", ico: "⚡", name: "초광속 추진", desc: "반응 속도 +9% (2중첩)", evIco: "🚀", evName: "★ 워프 드라이브", evDesc: "진화! 기동 반응 강화" },
+  { id: "shield", cat: "passive", ico: "🛡️", name: "성운 보호막", desc: "HP +15 · 30% 회복 (2중첩)", evIco: "💎", evName: "★ 아이기스 성벽", evDesc: "진화! HP +25 · 즉시 회복" },
+  { id: "xp", cat: "passive", ico: "✨", name: "경험치 공명", desc: "20%/35% EXP +1 (2중첩)", evIco: "🌟", evName: "★ 초신성 공명", evDesc: "진화! 55% EXP +1" },
+  { id: "crit", cat: "passive", ico: "🔗", name: "공명 궤도", desc: "6%/11% EXP 2배 · 궤도 강화 (2중첩)", evIco: "💠", evName: "★ 특이점 공명", evDesc: "진화! 16% EXP 2배 · 빠른 궤도" },
+  { id: "dodge", cat: "passive", ico: "💨", name: "반동 회피", desc: "6%/11% 확률 회피 (2중첩)", evIco: "👻", evName: "★ 양자 위상", evDesc: "진화! 18% 피해 무효" },
+  { id: "regen", cat: "passive", ico: "💚", name: "나노 재생", desc: "5초마다 HP +2 자동 회복 (2중첩)", evIco: "🧬", evName: "★ 불사 세포", evDesc: "진화! 5초마다 HP +6 회복" }
+];
+
+// 특정 진화 스킬 2개 조합으로만 해금되는 궁극 각성 스킬 6종 (전부 합쳐지지는 않음!)
+const AWAKEN_RECIPES = [
+  { id: "horizon", req: ["magnet", "speed"], ico: "👑", name: "👑 사건의 지평선", desc: "🧲 자석 + ⚡ 추진 각성!\n기동 강화 + 전방위 흡입(범위 185)" },
+  { id: "superring", req: ["sat", "crit"], ico: "🌋", name: "👑 초신성 링", desc: "🪐 포획 + 🔗 공명 각성!\n포획 6개 · 피해 -90% + 18% EXP 2배" },
+  { id: "bigbang", req: ["wave", "xp"], ico: "🌌", name: "👑 빅뱅 파동", desc: "🔥 파동 + ✨ 공명 각성!\n파동 범위 95 + 항상 +1 EXP" },
+  { id: "timestop", req: ["slow", "dodge"], ico: "⌛", name: "👑 시공 정지", desc: "🧊 감속 + 💨 회피 각성!\n위험 천체 -30% 감속 + 22% 회피" },
+  { id: "fortress", req: ["comet", "shield"], ico: "🏰", name: "👑 중력 성채", desc: "🌀 펄스 + 🛡️ 보호막 각성!\n강력한 중력 펄스 · 적 밀침 + 최대 HP +40" },
+  { id: "galaxy", req: ["chain", "regen"], ico: "💫", name: "👑 은하 연쇄 폭발", desc: "💥 연쇄 + 💚 재생 각성!\n주변 3개 연쇄(pr×2.4) + 5초마다 HP +10" }
+];
+
+// 게임 상태
+let playing = false;
+let pausedForPerk = false;
+let pausedForModal = false;
+let bgmOn = localStorage.getItem("sg2_bgm") !== "off";
+let appLang = localStorage.getItem("sg2_lang") || "ko";
+let top5 = [];
+try { top5 = JSON.parse(localStorage.getItem("sg2_top5") || "[]"); } catch (e) { top5 = []; }
+const nebulaImg = new Image();
+nebulaImg.src = "nebula-bg.jpg";
+let nebulaReady = false;
+nebulaImg.onload = () => { nebulaReady = true; };
+const bgmEl = document.getElementById("bgmSpace");
+const bgmLobbyEl = document.getElementById("bgmLobby");
+if (bgmEl) bgmEl.volume = 0.55;
+if (bgmLobbyEl) bgmLobbyEl.volume = 0.55;
+let appInBackground = false;
+let unlockedAwake = new Set();
+try {
+  const savedAw = JSON.parse(localStorage.getItem("sg2_unlocked_awake") || "[]");
+  if (Array.isArray(savedAw)) unlockedAwake = new Set(savedAw);
+} catch (e) {}
+function markAwakenUnlocked(id) {
+  if (!id || unlockedAwake.has(id)) return;
+  unlockedAwake.add(id);
+  try { localStorage.setItem("sg2_unlocked_awake", JSON.stringify([...unlockedAwake])); } catch (e) {}
+}
+function pauseAllAudio() {
+  if (bgmEl) bgmEl.pause();
+  if (bgmLobbyEl) bgmLobbyEl.pause();
+  if (audioCtx && audioCtx.state === "running") audioCtx.suspend().catch(() => {});
+}
+function syncBgm() {
+  const active = bgmOn && !document.hidden && !appInBackground;
+  if (active) {
+    if (currentBgmMode === "lobby") {
+      if (bgmEl) bgmEl.pause();
+      if (bgmLobbyEl && bgmLobbyEl.paused) bgmLobbyEl.play().catch(() => {});
+    } else {
+      if (bgmLobbyEl) bgmLobbyEl.pause();
+      if (bgmEl && bgmEl.paused) bgmEl.play().catch(() => {});
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  } else {
+    pauseAllAudio();
+  }
+  const bb = document.getElementById("bgmBtn");
+  if (bb) bb.textContent = bgmOn ? "🎵" : "🔕";
+}
+function recordTop5(stageNum, eats) {
+  top5.push({ stage: stageNum, name: STAGES[stageNum - 1].name, eats, date: new Date().toLocaleDateString("ko-KR") });
+  top5.sort((a, b) => (b.stage - a.stage) || (b.eats - a.eats));
+  top5 = top5.slice(0, 5);
+  try { localStorage.setItem("sg2_top5", JSON.stringify(top5)); } catch (e) {}
+}
+
+let winShown = false;
+let finaleShown = false; // Lv.26 만렙 진 엔딩 1회 출력 플래그
+let winModalMode = "bh"; // "bh" = Lv.22 블랙홀 진화 모달 / "finale" = Lv.26 만렙 진 엔딩 모달
+let galaxySlain = localStorage.getItem("sg2_andromeda_eaten") === "1"; // 안드로메다 은하 포식 완료 기록
+let startTime = 0;
+let perks = { magnet:0, speed:0, shield:0, xp:0, sat:0, slow:0, wave:0, crit:0, dodge:0, spawn:0, inv:0, chain:0 };
+let awakened = {};
+let waveTimer = 0;
+let waveRings = [];
+let maxHp = 100;
+let player = { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, stage: 0, xp: 0, hp: 100, inv: 0, bounce: 0 };
+let entities = [];
+let particles = [];
+let burstRings = [];
+let floats = [];
+let eatCount = 0;
+let tClock = 0;
+let camZoom = 1.38;
+let bgOffX = 0, bgOffY = 0;
+let comets = [];
+let regenTimer = 0;
+let shards = []; // 박치기/파괴 시 튀어나오는 흡수 가능한 미니 파편들
+let healCore = null; // 체력 40% 이하일 때만 뜨는 긴급 회복 코어 (+20 HP, 동시 1개)
+const healCoreImg = new Image();
+healCoreImg.src = "heal-core.png";
+// 🐎 말머리성운 실사 스프라이트 (Lv.25~26 안드로메다 은하 × 적 블랙홀 충돌 → 적 블랙홀 폭발 + 3초 범위 슬로우)
+const NEBULA_IMG = new Image();
+NEBULA_IMG.src = "horsehead.png";
+let nebulaZones = []; // 활성 말머리성운 범위 { x, y, r, life, maxLife } — 반경 안 천체만 0.42× 슬로우 (동시 최대 3개)
+let nebulaSlowTimer = 0; // 가장 오래 남은 성운 범위의 잔여 시간(초) — 표시·검증용 (실제 슬로우 판정은 엔티티별 범위 포함 여부)
+let ambientRocks = []; // 내 중력권 주위를 도는 작은 암석/조각들
+let activeTraits = {}; // 선택한 천체 특성 (5/10/15단계)
+let traitQueue = []; // 진화 직후 열릴 특성 모달 큐
+let shakeAmt = 0; // 박치기/폭발 시 화면 미세 쉐이크
+let traitRegenTimer = 0;
+const TRAIT_TIERS = {
+  5: {
+    title: "🪨 5단계 원시 행성 변이!",
+    sub: "장점과 단점이 있는 코어를 하나 선택해 보세요.",
+    options: [
+      { id: "magcore", ico: "🧲", name: "자성 핵", pos: "중력·흡수 범위 +30%", neg: "받는 피해 +10%" },
+      { id: "crust", ico: "🛡️", name: "암석 외피", pos: "받는 피해 -22%", neg: "획득 EXP -10%" },
+      { id: "unstable", ico: "⚡", name: "불안정 핵", pos: "박치기 1방 분쇄 · EXP +15%", neg: "이동 속도 -8%" }
+    ]
+  },
+  10: {
+    title: "🌋 10단계 행성 고유 특성!",
+    sub: "행성의 표면을 바꿀 고유 특성을 고르세요.",
+    options: [
+      { id: "magma", ico: "🌋", name: "마그마 표면", pos: "박치기 시 상대 융해 · 추가 +3 EXP", neg: "" },
+      { id: "icering", ico: "🪐", name: "빙하 고리", pos: "고리 실드 + 충돌 시 파편 2배 방출", neg: "" },
+      { id: "biosphere", ico: "🌍", name: "생명권 대기", pos: "6초마다 HP +3 · 적 중력 저항 -35%", neg: "" }
+    ]
+  },
+  15: {
+    title: "🌌 15단계 항성계 지배 특성!",
+    sub: "우주의 질서를 바꿀 최종 특성입니다.",
+    options: [
+      { id: "gravnet", ico: "🕸️", name: "중력 그물", pos: "파편 흡입 범위 +45% · 공전 암석 +3", neg: "" },
+      { id: "collapse", ico: "💫", name: "초중력 붕괴", pos: "위험 반동 -50% · 모든 EXP +20%", neg: "" },
+      { id: "solarwind", ico: "🚀", name: "항성풍 추진", pos: "이동 속도 +25% · 위험 천체 약한 척력", neg: "" }
+    ]
+  }
+};
+const ALL_TRAITS = Object.values(TRAIT_TIERS).flatMap(t => t.options);
+function spawnShards(x, y, count, stage, baseR) {
+  if (shards.length > 60) shards.splice(0, shards.length - 60);
+  const c1 = STAGES[stage].c1;
+  const c2 = STAGES[stage].c2;
+  for (let k = 0; k < count; k++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 1.6 + Math.random() * 2.8;
+    shards.push({
+      x, y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      r: Math.max(2.6, Math.min(5.8, baseR * 0.28 + Math.random() * 1.8)),
+      col: Math.random() < 0.55 ? c1 : c2,
+      life: 480, // 8초간 유지
+      xp: 1,
+      ang: Math.random() * Math.PI * 2
+    });
+  }
+}
+function openTraitChoice(stageNum) {
+  const tier = TRAIT_TIERS[stageNum];
+  if (!tier) { pausedForPerk = false; return; }
+  pausedForPerk = true;
+  document.getElementById("traitTitle").textContent = tier.title;
+  document.getElementById("traitSub").textContent = tier.sub;
+  const list = document.getElementById("traitList");
+  list.innerHTML = tier.options.map(o => `
+    <button type="button" class="perk-card trait" data-id="${o.id}">
+      <span class="perk-cat" style="background:rgba(56,189,248,0.22);border:1px solid #7dd3fc;color:#e0f2fe;">🧬 특성</span>
+      <div class="perk-ico">${o.ico}</div>
+      <div>
+        <div class="perk-title">${o.name}</div>
+        <div class="perk-desc">
+          <span class="trait-pos">+ ${o.pos}</span>
+          ${o.neg ? `<span class="trait-neg">- ${o.neg}</span>` : ""}
+        </div>
+      </div>
+      <div class="perk-pick">특성 각성</div>
+    </button>
+  `).join("");
+  list.querySelectorAll(".perk-card").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const tid = btn.dataset.id;
+      activeTraits[tid] = true;
+      if (tid === "gravnet") {
+        for (let k = 0; k < 3; k++) {
+          ambientRocks.push({ ang: Math.random() * Math.PI * 2, dist: 16 + Math.random() * 14, r: 2.2 + Math.random() * 1.6, spd: 0.02 + Math.random() * 0.025, col: "#7dd3fc" });
+        }
+      }
+      playEvolve();
+      flashEl.classList.add("on");
+      setTimeout(() => flashEl.classList.remove("on"), 180);
+      spawnBurst(player.x, player.y, 38, "#38bdf8");
+      document.getElementById("traitModal").classList.remove("show");
+      updateHud();
+      setTimeout(() => { pausedForPerk = false; }, 400);
+    });
+  });
+  document.getElementById("traitModal").classList.add("show");
+}
+// 23단계 개별 카메라 줌 테이블 (레벨 하나만 바꿔도 다른 레벨에 영향 없음!)
+const ZOOM_BY_STAGE = [
+  1.38,  // Lv.1  소행성     (r=8.3)
+  1.28,  // Lv.2  명왕성     (r=10.1)
+  1.22,  // Lv.3  달         (r=12.1)
+  1.21,  // Lv.4  수성       (r=13.0)
+  1.20,  // Lv.5  화성       (r=14.8)
+  1.19,  // Lv.6  금성       (r=18.6)
+  1.08,  // Lv.7  지구       (r=20.5)
+  1.03,  // Lv.8  프록시마 b (r=21.5)
+  0.92,  // Lv.9  해왕성     (r=24.0)
+  0.83,  // Lv.10 천왕성     (r=26.6)
+  0.76,  // Lv.11 토성       (r=29.1)
+  0.58,  // Lv.12 목성       (r=43.7)
+  0.34,  // Lv.13 갈색왜성   (r=65.6)
+  0.22,  // Lv.14 적색왜성   (r=98.4)
+  0.15,  // Lv.15 황색왜성   (r=147.6)
+  0.10,  // Lv.16 태양       (r=221.4)
+  0.067, // Lv.17 청색거성   (r=332.1)
+  0.044, // Lv.18 황색거성   (r=498.2)
+  0.030, // Lv.19 적색거성   (r=747.3)
+  0.020, // Lv.20 초거성     (r=1120.9)
+  0.023, // Lv.21 중성자별   (r=450.0)
+  0.020, // Lv.22 블랙홀     (r=400.0)
+  0.018  // Lv.23 안드로메다 은하 (r=6800.0, 확장 슬롯 · 인덱스 0~21 영향 없음)
+];
+const targetZoom = () => ZOOM_BY_STAGE[Math.min(player.stage, ZOOM_BY_STAGE.length - 1)] || 1.0;
+// 🌌 Lv.26 만렙(블랙홀 bhLv 4단계) = 안드로메다 은하 포식 가능 상태
+const isMaxLv = () => player.stage >= 21 && (player.bhLv || 0) >= 4;
+
+function updateHud() {
+  const st = STAGES[player.stage];
+  const dispLv = player.stage + 1 + (player.bhLv || 0);
+  document.getElementById("stageName").textContent = player.stage >= 21 && (player.bhLv || 0) > 0
+    ? `Lv.${dispLv} · ${st.name}`
+    : `${player.stage + 1}. ${st.name}`;
+  if (player.stage >= 21 && (player.bhLv || 0) >= 4) {
+    document.getElementById("xpText").textContent = "MAX · Lv.26";
+    document.getElementById("xpFill").style.width = "100%";
+  } else {
+    const needXp = player.stage >= 21 ? 700 : st.xp;
+    const pct = Math.min(100, Math.round((player.xp / needXp) * 100));
+    document.getElementById("xpText").textContent = `EXP ${player.xp} / ${needXp} (${pct}%)`;
+    document.getElementById("xpFill").style.width = pct + "%";
+  }
+  const _hpPct = Math.max(0, Math.min(100, (player.hp / maxHp) * 100));
+  const _hpLbl = document.getElementById("hpLabel");
+  const _hpFill = document.getElementById("hpFill");
+  if (_hpLbl) _hpLbl.textContent = `HP ${Math.round(player.hp)} / ${maxHp}`;
+  if (_hpFill) {
+    _hpFill.style.width = _hpPct + "%";
+    _hpFill.style.background = _hpPct > 60
+      ? "linear-gradient(90deg,#10b981,#34d399)"
+      : (_hpPct > 30 ? "linear-gradient(90deg,#f59e0b,#fbbf24)" : "linear-gradient(90deg,#ef4444,#f87171)");
+  }
+  const pb = document.getElementById("perkBadges");
+  if (pb) {
+    const totalOwned =
+      AWAKEN_RECIPES.filter(r => awakened[r.id]).length +
+      ALL_TRAITS.filter(t => activeTraits[t.id]).length +
+      PERK_POOL.filter(p => (perks[p.id] || 0) > 0).length;
+    pb.style.flexDirection = "row";
+    const skillPts = PERK_POOL.reduce((a, p) => a + (perks[p.id] || 0), 0) + Object.values(awakened).filter(Boolean).length;
+    const traitCnt = Object.values(activeTraits).filter(Boolean).length;
+    const lbl = traitCnt > 0 ? `✨ 내 스킬 (${skillPts}강 · 특성${traitCnt})` : `✨ 내 스킬 (${skillPts}강)`;
+    pb.innerHTML = `<button type="button" class="perk-badge" id="openMySkillsBtn" style="padding:4px 10px;font-size:11.5px;font-weight:800;background:rgba(15,23,42,0.72);border-color:rgba(125,211,252,0.55);color:#e0f2fe;">${lbl}</button>`;
+    const mBtn = document.getElementById("openMySkillsBtn");
+    if (mBtn) {
+      mBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        openMySkillsModal();
+      });
+    }
+  }
+  document.getElementById("eatCount").textContent = String(eatCount);
+  if (player.stage + 1 > bestStage) {
+    bestStage = player.stage + 1;
+    localStorage.setItem("sg2_best_stage", String(bestStage));
+  }
+  if (eatCount > bestEat) {
+    bestEat = eatCount;
+    localStorage.setItem("sg2_best_eat", String(bestEat));
+  }
+  document.getElementById("bestStage").textContent = String(bestStage);
+}
+
+// 내 천체 실제 반지름 (블랙홀 Lv.22~26: 400 / 500 / 600 / 700 / 800)
+function getPlayerR() {
+  if (player.stage === 21) return 400 + Math.min(4, Math.max(0, player.bhLv || 0)) * 100;
+  return STAGES[player.stage].r;
+}
+
+// 🌌 23단계 최종 위험요소 · 안드로메다 은하 전용 스폰 (화면 내 동시 최대 1개)
+function spawnGalaxy(guaranteed = false) {
+  const st = STAGES[22];
+  const pad = st.r + 12;
+  const worldHalfW = (W / 2) / Math.max(0.008, camZoom);
+  const worldHalfH = (H / 2) / Math.max(0.008, camZoom);
+  const minX = W / 2 - worldHalfW - pad;
+  const maxX = W / 2 + worldHalfW + pad;
+  const minY = H / 2 - worldHalfH - pad;
+  const maxY = H / 2 + worldHalfH + pad;
+  const side = Math.floor(Math.random() * 4);
+  let x, y;
+  if (side === 0) { x = minX + Math.random() * (maxX - minX); y = minY; }
+  else if (side === 1) { x = maxX; y = minY + Math.random() * (maxY - minY); }
+  else if (side === 2) { x = minX + Math.random() * (maxX - minX); y = maxY; }
+  else { x = minX; y = minY + Math.random() * (maxY - minY); }
+  const ang = Math.atan2(H / 2 - y, W / 2 - x) + (Math.random() - 0.5) * 0.4;
+  const speed = 0.55 + Math.random() * 0.6;
+  entities.push({
+    x, y,
+    vx: Math.cos(ang) * speed,
+    vy: Math.sin(ang) * speed,
+    stage: 22,
+    bhTier: -1,
+    bhStep: -1,
+    bhAte: 0,
+    bhScale: null,
+    r: st.r,
+    rot: Math.random() * Math.PI * 2,
+    vrot: 0.0022 + Math.random() * 0.0014 // 천천히 회전
+  });
+  floats.push({
+    x: player.x, y: player.y - getPlayerR() - 60,
+    text: isMaxLv() ? (appLang === "ko" ? "🌌 안드로메다 은하 출현! (포식 가능)" : "🌌 Andromeda Galaxy appeared! (EDIBLE)")
+                   : (appLang === "ko" ? "🌌 안드로메다 은하 출현!" : "🌌 Andromeda Galaxy appeared!"),
+    life: guaranteed ? 2.6 : 2.0, col: "#fde68a"
+  });
+}
+
+function spawnEntity(initial = false) {
+  const pS = player.stage;
+  // 🌌 안드로메다 은하: Lv.25(블랙홀 4단계, bhLv===3)에서만 자연 스폰 — 동시 최대 1개, 출현율 0.8%
+  if (pS === 21 && (player.bhLv || 0) === 3 && !initial && Math.random() < 0.008) {
+    let galaxyCnt = 0;
+    for (let gi = 0; gi < entities.length; gi++) if (entities[gi].stage === 22) galaxyCnt++;
+    if (galaxyCnt < 1) {
+      spawnGalaxy(false);
+      return;
+    }
+  }
+  // 78% 확률로 내 단계 이하 (작거나 같은 크기! 잘 먹히게), 22% 확률로 1~2단계 더 큰 위험 천체
+  let s;
+  if (pS >= 21) {
+    s = (!initial && Math.random() < 0.08) ? 21 : Math.floor(Math.random() * 21); // 블랙홀 구간 적 블랙홀 8%!
+  } else if (pS === 20) {
+    // 중성자별 구간 전용: 블랙홀 6.5% / 나보다 작은 천체 33.5% / 빈 공간 60%
+    const r20 = Math.random();
+    if (r20 < 0.065) {
+      s = 21;
+    } else if (r20 < 0.40) {
+      s = 15 + Math.floor(Math.random() * 6); // 태양(16)~중성자별(21), 정확히 5단계 아래까지!
+    } else {
+      return;
+    }
+  } else {
+    const roll = Math.random();
+    const edibleRate = awakened.galaxy ? 0.47 : 0.39;
+    const dangerRate = (pS >= 16 && pS <= 19) ? 0.20 : 0.256; // 거성~초거성 구간 20%!
+    // 희귀 스폰: 4% 확률 깜짝 등장 (기본 max <= pS + 6, 단 목성 구간 pS===11은 +5단계까지!)
+    const maxStepUp = (pS === 11) ? 5 : 6;
+    const maxAllowed = Math.min(20, pS + maxStepUp);
+    const rareRoll = Math.random();
+    const bhRate = pS >= 18 ? 0.06 : (pS >= 16 ? 0.05 : (pS >= 14 ? 0.04 : 0.03)); // Lv.10~14:3% / 15~16:4% / 17~18:5% / 19~20:6% / 21:6.5% / 22+:8%
+    if (!initial && rareRoll < bhRate && pS >= 9) {
+      let bhCnt = 0;
+      for (let bi = 0; bi < entities.length; bi++) if (entities[bi].stage === 21) bhCnt++;
+      if (bhCnt >= 2) return; // Lv.20 이하 적 블랙홀 동시 최대 2개!
+      s = 21; // 적 블랙홀 (Lv.10부터 단계적 출현율 상승, 레벨별 5단계 성장!)
+    } else if (!initial && rareRoll < 0.04) {
+      s = Math.floor(Math.random() * (maxAllowed + 1)); // 0 ~ maxAllowed 랜덤 깜짝 출현!
+    } else if (roll < edibleRate) {
+      s = Math.max(0, pS - Math.floor(Math.random() * 3));
+    } else if (roll < edibleRate + dangerRate) {
+      s = Math.min(maxAllowed, pS + 1 + (Math.random() < 0.35 ? 1 : 0));
+    } else {
+      return; // 나머지 29%는 빈 공간(스폰 패스)
+    }
+  }
+  if (pS === 11 && s > pS + 5) s = pS + 5; // 목성 구간 +5단계 상한 가드
+  if (pS === 12 && s !== 21 && s > 17) s = 17; // 갈색왜성 구간: 일반 천체 적색거성(18) 이상 차단 → 황색거성(17)까지 (블랙홀 21은 허용!)
+  if (s !== 21 && s >= pS + 7) s = pS + 6; // 최종 안전 가드 (블랙홀 21은 허용!)
+  const st = STAGES[s];
+  const isBh = s === 21;
+  const bhTier = isBh ? (Math.random() < 0.45 ? 0 : (Math.random() < 0.7 ? 1 : 2)) : -1;
+  const pLv = pS + 1;
+  const bhScale = !isBh ? null
+    : (pLv >= 22 ? [400, 500, 600, 700, 800]
+    : (pLv >= 19 ? [300, 400, 450, 500, 550]
+    : (pLv >= 17 ? [150, 200, 250, 290, 340]
+    : (pLv >= 15 ? [80, 90, 100, 110, 120]
+    : [10, 15, 20, 40, 60]))));
+  const bhR = isBh ? bhScale[bhTier] : 0;
+  const pad = (isBh ? bhR : st.r) + 12; // 실제 스폰 크기 기준으로 pad 계산 (Lv.10~18 블랙홀 즉사 버그 수정!)
+  let x, y;
+  const worldHalfW = (W / 2) / Math.max(0.008, camZoom);
+  const worldHalfH = (H / 2) / Math.max(0.008, camZoom);
+  const minX = W / 2 - worldHalfW - pad;
+  const maxX = W / 2 + worldHalfW + pad;
+  const minY = H / 2 - worldHalfH - pad;
+  const maxY = H / 2 + worldHalfH + pad;
+  if (initial) {
+    let tries = 0;
+    do {
+      x = minX + Math.random() * (maxX - minX);
+      y = minY + Math.random() * (maxY - minY);
+    } while (Math.hypot(x - player.x, y - player.y) < STAGES[pS].r + st.r + 80 && ++tries < 40);
+  } else {
+    const side = Math.floor(Math.random() * 4);
+    if (side === 0) { x = minX + Math.random() * (maxX - minX); y = minY; }
+    else if (side === 1) { x = maxX; y = minY + Math.random() * (maxY - minY); }
+    else if (side === 2) { x = minX + Math.random() * (maxX - minX); y = maxY; }
+    else { x = minX; y = minY + Math.random() * (maxY - minY); }
+  }
+  const speed = 0.55 + Math.random() * 1.1;
+  const ang = Math.atan2(H / 2 - y + (Math.random() - 0.5) * H * 0.7, W / 2 - x + (Math.random() - 0.5) * W * 0.7);
+  entities.push({
+    x, y,
+    vx: Math.cos(ang) * speed,
+    vy: Math.sin(ang) * speed,
+    stage: s,
+    bhTier,
+    bhStep: bhTier,
+    bhAte: 0,
+    bhScale,
+    r: isBh ? bhR : st.r * (0.94 + Math.random() * 0.08),
+    rot: Math.random() * Math.PI * 2,
+    vrot: (Math.random() - 0.5) * 0.02
+  });
+}
+
+function checkLevelUp(pr = getPlayerR()) {
+  if (pausedForPerk || pausedForModal) return false;
+  const _canLevelAfterBh = () => {
+    const readyAwk = AWAKEN_RECIPES.some(r => !awakened[r.id] && r.req.every(id => (perks[id] || 0) >= 3));
+    if (readyAwk) return true;
+    const oA = PERK_POOL.filter(p => p.cat === "active" && (perks[p.id] || 0) > 0).length;
+    const oP = PERK_POOL.filter(p => p.cat === "passive" && (perks[p.id] || 0) > 0).length;
+    return PERK_POOL.some(p => {
+      const lv = perks[p.id] || 0;
+      if (lv >= 3) return false;
+      if (lv > 0) return true;
+      return p.cat === "active" ? oA < 4 : oP < 4;
+    });
+  };
+  const _needXp = STAGES[player.stage].xp;
+  if (player.stage < 21 && player.xp >= _needXp) {
+    player.xp -= _needXp;
+    player.stage += 1;
+    player.hp = Math.min(maxHp, player.hp + 20);
+    haptic([24, 30, 36]);
+    flashEl.classList.add("on");
+    setTimeout(() => flashEl.classList.remove("on"), 120);
+    spawnBurst(player.x, player.y, 34, player.stage === 21 ? "#c084fc" : "#fde047");
+    floats.push({ x: player.x, y: player.y - pr - 10, text: `진화! ${STAGES[player.stage].name}`, life: 1.4, col: "#fde047" });
+    playEvolve();
+    if (navigator.vibrate) try { navigator.vibrate([25, 25, 50]); } catch (e) {}
+    if (player.stage === 21 && !winShown) {
+      winShown = true;
+      winModalMode = "bh";
+      applyWinModalText();
+      const sec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+      document.getElementById("winEat").textContent = String(eatCount);
+      document.getElementById("winTime").textContent = appLang === "ko" ? `${sec}초` : `${sec}s`;
+      pausedForPerk = true; // 블랙홀 진화 모달을 읽는 동안 게임 일시정지 (진 엔딩 모달과 동일)
+      setTimeout(() => document.getElementById("winModal").classList.add("show"), 700);
+    } else if (player.stage < 21) {
+      const nextLvNum = player.stage + 1;
+      if (TRAIT_TIERS[nextLvNum]) traitQueue.push(nextLvNum);
+      updateHud();
+      openPerkChoice();
+      return true;
+    }
+    updateHud();
+    return true;
+  } else if (player.stage >= 21 && (player.bhLv || 0) < 4 && _canLevelAfterBh() && player.xp >= 700) {
+    player.xp -= 700;
+    player.bhLv = (player.bhLv || 0) + 1;
+    player.hp = Math.min(maxHp, player.hp + 20);
+    floats.push({ x: player.x, y: player.y - pr - 10, text: `Lv.${22 + player.bhLv}!`, life: 1.2, col: "#c084fc" });
+    playEvolve();
+    if (player.bhLv >= 4) {
+      // 🌌 Lv.26 만렙 달성 → 즉시 진 엔딩(우주 정복 완료) + 안드로메다 은하 포식 가능 전환
+      floats.push({ x: player.x, y: player.y - pr - 34, text: "🌌 안드로메다 포식 가능!", life: 2.8, col: "#fde047" });
+      if (!entities.some(e => e.stage === 22)) spawnGalaxy(true); // 아직 없으면 가까운 바깥쪽에 1개 확정 등장
+      updateHud();
+      if (!finaleShown) {
+        finaleShown = true;
+        winModalMode = "finale";
+        applyWinModalText();
+        const sec = Math.max(1, Math.round((Date.now() - startTime) / 1000));
+        document.getElementById("winEat").textContent = String(eatCount);
+        document.getElementById("winTime").textContent = appLang === "ko" ? `${sec}초` : `${sec}s`;
+        pausedForPerk = true; // 진 엔딩 모달을 읽는 동안 게임 일시정지
+        window._finalePerkPending = true; // 모달 닫은 뒤 스킬 선택 열기
+        setTimeout(() => document.getElementById("winModal").classList.add("show"), 650);
+      }
+      return true;
+    }
+    updateHud();
+    openPerkChoice();
+    return true;
+  }
+  return false;
+}
+
+function openPerkChoice() {
+  pausedForPerk = true;
+  const readyAwake = AWAKEN_RECIPES.filter(r =>
+    !awakened[r.id] && r.req.every(id => (perks[id] || 0) >= 3)
+  );
+  const ownedActive = PERK_POOL.filter(p => p.cat === "active" && (perks[p.id] || 0) > 0).length;
+  const ownedPassive = PERK_POOL.filter(p => p.cat === "passive" && (perks[p.id] || 0) > 0).length;
+  const avail = PERK_POOL.filter(p => {
+    const lv = perks[p.id] || 0;
+    if (lv >= 3) return false;
+    if (lv > 0) return true; // 이미 가진 스킬은 슬롯 차도 계속 강화 가능!
+    return p.cat === "active" ? ownedActive < 4 : ownedPassive < 4;
+  });
+
+  const cards = [];
+  if (readyAwake.length > 0) {
+    cards.push({ kind: "awake", item: readyAwake[0] });
+  }
+  const weightedPick = (arr) => {
+    const weights = arr.map(it => {
+      const lv = perks[it.id] || 0;
+      if (lv === 2) return 3.2; // 진화 직전 우선!
+      if (lv === 1) return 2.3;
+      const pairBonus = AWAKEN_RECIPES.some(r => r.req.includes(it.id) && r.req.some(rid => rid !== it.id && (perks[rid] || 0) >= 1));
+      return pairBonus ? 2.5 : 1;
+    });
+    const total = weights.reduce((a, b) => a + b, 0);
+    let rnd = Math.random() * total;
+    for (let i = 0; i < arr.length; i++) {
+      rnd -= weights[i];
+      if (rnd <= 0) return i;
+    }
+    return arr.length - 1;
+  };
+  const shuffled = [];
+  const _pool = [...avail];
+  while (_pool.length > 0) {
+    shuffled.push(_pool.splice(weightedPick(_pool), 1)[0]);
+  }
+  while (cards.length < 3 && shuffled.length > 0) {
+    cards.push({ kind: "base", item: shuffled.shift() });
+  }
+  if (cards.length === 0) {
+    player.hp = Math.min(maxHp, player.hp + 20);
+    pausedForPerk = false;
+    updateHud();
+    return;
+  }
+
+  document.getElementById("perkTitle").textContent = readyAwake.length > 0
+    ? `👑 각성 기회! · ${STAGES[player.stage].name}`
+    : `✨ ${STAGES[player.stage].name} 진화!`;
+  document.getElementById("perkSub").textContent = `Lv.${player.stage + 1 + (player.bhLv || 0)}/26 · ⚔️ 무기 ${ownedActive}/4 · 🛡️ 지원 ${ownedPassive}/4 · 3장 중 택 1`;
+  const list = document.getElementById("perkList");
+  list.innerHTML = cards.map(c => {
+    if (c.kind === "awake") {
+      const r = c.item;
+      return `<button type="button" class="perk-card awake" data-kind="awake" data-id="${r.id}">
+        <span class="perk-cat awaken">👑 각성</span>
+        <div class="perk-ico">${r.ico}</div>
+        <div>
+          <div class="perk-title">${r.name}</div>
+          <div class="perk-desc">${r.desc.replace(/\n/g, "<br/>")}</div>
+        </div>
+        <div class="perk-pick">👑 각성하기</div>
+      </button>`;
+    }
+    const p = c.item;
+    const lv = perks[p.id] || 0;
+    const isEvo = lv === 2;
+    const ico = isEvo ? p.evIco : p.ico;
+    const title = isEvo ? p.evName : `${p.name} ${lv === 0 ? "Lv.1" : "Lv.2"}`;
+    const desc = isEvo ? p.evDesc : p.desc;
+    const pickTxt = isEvo ? "★ 진화하기" : "선택하기";
+    const catBadge = p.cat === "active"
+      ? `<span class="perk-cat active">⚔️ 무기</span>`
+      : `<span class="perk-cat passive">🛡️ 지원</span>`;
+    const recipe = AWAKEN_RECIPES.find(r => r.req.includes(p.id));
+    let pairHtml = "";
+    if (recipe) {
+      const mateId = recipe.req.find(id => id !== p.id);
+      const mate = PERK_POOL.find(x => x.id === mateId);
+      const mateLv = perks[mateId] || 0;
+      const owned = mateLv > 0;
+      const statusTxt = mateLv >= 3 ? " ★완료" : (mateLv > 0 ? ` ✓Lv.${mateLv}` : "");
+      pairHtml = `<div class="perk-pair ${owned ? "owned" : ""}">짝: ${mate ? mate.ico + " " + mate.name : mateId}${statusTxt}</div>`;
+    }
+    return `<button type="button" class="perk-card ${isEvo ? "evolve" : ""}" data-kind="base" data-id="${p.id}">
+      ${catBadge}
+      <div class="perk-ico">${ico}</div>
+      <div>
+        <div class="perk-title">${title}</div>
+        <div class="perk-desc">${desc}</div>
+      </div>
+      ${pairHtml}
+      <div class="perk-pick">${pickTxt}</div>
+    </button>`;
+  }).join("");
+
+  list.querySelectorAll(".perk-card").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.kind;
+      const id = btn.dataset.id;
+      if (kind === "awake") {
+        awakened[id] = true;
+        markAwakenUnlocked(id);
+        if (id === "fortress") { maxHp += 40; player.hp = Math.min(maxHp, player.hp + 40); }
+        playEvolve();
+        flashEl.classList.add("on");
+        setTimeout(() => flashEl.classList.remove("on"), 200);
+        spawnBurst(player.x, player.y, 44, "#e879f9");
+      } else {
+        const nextLv = Math.min(3, (perks[id] || 0) + 1);
+        perks[id] = nextLv;
+        if (id === "shield") {
+          if (nextLv >= 3) { maxHp += 1; player.hp = Math.min(maxHp, player.hp + 20); }
+          else { maxHp += 1; if (Math.random() < 0.3) player.hp = Math.min(maxHp, player.hp + 20); }
+        }
+        if (nextLv >= 3) {
+          playEvolve();
+          flashEl.classList.add("on");
+          setTimeout(() => flashEl.classList.remove("on"), 150);
+        } else {
+          tone(440, 880, 0.18, "triangle", 0.14);
+        }
+      }
+      document.getElementById("perkModal").classList.remove("show");
+      updateHud();
+      if (traitQueue.length > 0) {
+        const nextTier = traitQueue.shift();
+        setTimeout(() => openTraitChoice(nextTier), 260);
+      } else {
+        setTimeout(() => { pausedForPerk = false; }, 500);
+      }
+    });
+  });
+  document.getElementById("perkModal").classList.add("show");
+}
+
+let currentBgmMode = "lobby";
+function switchBgm(mode) {
+  currentBgmMode = mode;
+  const lobbyEl = document.getElementById("bgmLobby");
+  const gameEl = document.getElementById("bgmSpace");
+  if (!lobbyEl || !gameEl) return;
+  lobbyEl.volume = 0.55;
+  gameEl.volume = 0.55;
+  if (!bgmOn || document.hidden || appInBackground) { pauseAllAudio(); return; }
+  if (mode === "lobby") {
+    gameEl.pause();
+    if (lobbyEl.paused) lobbyEl.play().catch(()=>{});
+  } else {
+    lobbyEl.pause();
+    if (gameEl.paused) gameEl.play().catch(()=>{});
+  }
+}
+function startGame() {
+  switchBgm("game");
+  playing = true;
+  pausedForPerk = false;
+  winShown = false;
+  finaleShown = false;
+  winModalMode = "bh";
+  window._finalePerkPending = false;
+  window._bhPerkShown = false;
+  startTime = Date.now();
+  eatCount = 0;
+  camZoom = 1.38;
+  maxHp = 100;
+  perks = { magnet:0, speed:0, shield:0, xp:0, sat:0, slow:0, wave:0, crit:0, dodge:0, spawn:0, inv:0, chain:0 };
+  awakened = {};
+  activeTraits = {};
+  traitQueue = [];
+  shards = [];
+  healCore = null;
+  ambientRocks = [];
+  shakeAmt = 0;
+  traitRegenTimer = 0;
+  regenTimer = 0;
+  window._cometCd = 0;
+  waveTimer = 0;
+  waveRings = [];
+  nebulaZones = [];
+  nebulaSlowTimer = 0;
+  player = { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, stage: 0, xp: 0, hp: 100, inv: 0, bounce: 0 };
+  camZoom = targetZoom();
+  entities = [];
+  particles = [];
+  burstRings = [];
+  floats = [];
+  for (let i = 0; i < 10; i++) spawnEntity(true);
+  document.getElementById("startModal").classList.remove("show");
+  document.getElementById("traitModal").classList.remove("show");
+  document.getElementById("overModal").classList.remove("show");
+  document.getElementById("winModal").classList.remove("show");
+  document.getElementById("perkModal").classList.remove("show");
+  document.getElementById("hud").style.display = "flex";
+  document.getElementById("tip").style.display = "block";
+  updateHud();
+  syncBgm();
+}
+
+function spawnPlanetBurst(x, y, r, c1, c2) {
+  haptic(18);
+  if (burstRings.length > 26) burstRings.splice(0, burstRings.length - 26);
+  if (particles.length > 158) particles.splice(0, particles.length - 158);
+  // 충격파 링 (줌아웃돼도 시원하게 보이도록 반경 강화)
+  burstRings.push({ x, y, r: r * 0.5, maxR: r * 3.4, life: 1, col: c1 });
+  // 중심 섬광 코어
+  burstRings.push({ x, y, r: r * 0.9, maxR: r * 1.65, life: 0.92, col: "#ffffff", fill: true });
+  // 행성 색 혼합 고속 파편 22개
+  const cols = [c1, c2, "#ffffff", c1];
+  for (let i = 0; i < 22; i++) {
+    const a = (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.3;
+    const sp = 1.6 + Math.random() * (3.6 + r * 0.11);
+    particles.push({
+      x: x + Math.cos(a) * r * 0.25,
+      y: y + Math.sin(a) * r * 0.25,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      r: 1.6 + Math.random() * Math.min(5.2, 2.2 + r * 0.12),
+      life: 1,
+      col: cols[i % cols.length]
+    });
+  }
+}
+
+function spawnBurst(x, y, n, color) {
+  if (particles.length > 160) particles.splice(0, particles.length - 160);
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 1.4 + Math.random() * 4.2;
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: 1.5 + Math.random() * 3.0, life: 1, col: color });
+  }
+}
+
+// 상대 드래그 조작 (터치한 곳으로 점프하지 않고, 손가락을 끈 방향·거리만큼 이동)
+let dragging = false;
+let lastTouchX = 0;
+let lastTouchY = 0;
+canvas.addEventListener("pointerdown", (e) => {
+  if (!playing) return;
+  dragging = true;
+  lastTouchX = e.clientX;
+  lastTouchY = e.clientY;
+  document.getElementById("tip").style.display = "none";
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!dragging || !playing) return;
+  const rawDx = e.clientX - lastTouchX;
+  const rawDy = e.clientY - lastTouchY;
+  lastTouchX = e.clientX;
+  lastTouchY = e.clientY;
+  const dx = isLandscapePreview ? rawDy : rawDx;
+  const dy = isLandscapePreview ? -rawDx : rawDy;
+  const dragGain = 0.85 / Math.max(0.02, camZoom);
+  const wHalfW = (W / 2) / Math.max(0.008, camZoom) - 20;
+  const wHalfH = (H / 2) / Math.max(0.008, camZoom) - 24;
+  player.tx = Math.max(W / 2 - wHalfW, Math.min(W / 2 + wHalfW, player.tx + dx * dragGain));
+  player.ty = Math.max(H / 2 - wHalfH + 40, Math.min(H / 2 + wHalfH, player.ty + dy * dragGain));
+});
+window.addEventListener("pointerup", () => { dragging = false; });
+canvas.addEventListener("pointercancel", () => { dragging = false; });
+
+
+// NASA급 실사 질감 오프스크린 텍스처 캐시 (60fps 무지연)
+
+// 실제 NASA급 포토 리얼리스틱 행성 사진 스프라이트 (0..20)
+const PLANET_IMGS = {};
+for (let i = 0; i < 21; i++) {
+  const img = new Image();
+  img.src = `planets/s${i}.png`;
+  PLANET_IMGS[i] = img;
+}
+// 🌌 23단계 안드로메다 은하 실사 나선은하 스프라이트 (512px RGBA 투명 누끼)
+const GALAXY_IMG = new Image();
+GALAXY_IMG.src = "planets/s22.png";
+
+
+function drawBody(x, y, r, stage, rot, isPlayer) {
+  const st = STAGES[stage];
+  ctx.save();
+  ctx.translate(x, y);
+
+  // 🌌 23단계 최종 위험요소 · 안드로메다 은하: 원형 클립 없이 s22.png 나선은하 전체를 천천히 회전 렌더 (shadowBlur 0회!)
+  if (st.kind === "galaxy") {
+    const spriteHalf = r / 0.64; // 스프라이트 내 나선은하 외곽(정규화 반지름 0.64)이 r에 닿도록
+    ctx.save();
+    ctx.rotate(rot);
+    if (GALAXY_IMG.complete && GALAXY_IMG.naturalWidth > 0) {
+      ctx.drawImage(GALAXY_IMG, -spriteHalf, -spriteHalf, spriteHalf * 2, spriteHalf * 2);
+    } else {
+      // 이미지 로딩 전 폴백: 황금-보라 나선 원반
+      const gg = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      gg.addColorStop(0, "rgba(254,240,138,0.95)");
+      gg.addColorStop(0.4, "rgba(192,132,252,0.55)");
+      gg.addColorStop(1, "rgba(30,27,75,0)");
+      ctx.fillStyle = gg;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    if (!isPlayer) {
+      const pulse = 0.5 + 0.5 * Math.sin(tClock * 3.2);
+      const izoom = Math.max(0.02, camZoom);
+      if (isMaxLv()) {
+        // Lv.26 만렙: 황금 펄스 링 + "포식 가능" 시각 힌트
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (1.05 + pulse * 0.05), 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(253,224,71,${0.55 + pulse * 0.4})`;
+        ctx.lineWidth = Math.max(1.8, (2.2 + pulse * 1.6) / izoom);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (1.20 + pulse * 0.08), 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(254,240,138,${0.2 + pulse * 0.24})`;
+        ctx.lineWidth = Math.max(1.2, 1.4 / izoom);
+        ctx.stroke();
+        const fs = 13 / izoom;
+        ctx.save();
+        ctx.font = `800 ${fs}px Pretendard, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 3.2 / izoom;
+        ctx.strokeStyle = "rgba(2, 6, 23, 0.9)";
+        ctx.fillStyle = "#fde047";
+        const lbl = appLang === "ko" ? "✦ 포식 가능 ✦" : "✦ EDIBLE ✦";
+        ctx.strokeText(lbl, 0, -r * 1.26);
+        ctx.fillText(lbl, 0, -r * 1.26);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 파란색 테두리 띠 제거 (실사 천체·블랙홀 깔끔 표시)
+
+  // 행성 뒤쪽 이중 고리 (천왕성·토성) — 토성(10)은 실사 고리가 s10.png에 포함되어 있어 코드 고리를 그리지 않는다
+  if (st.kind === "ring" && stage !== 10) {
+    ctx.save();
+    ctx.rotate(stage === 9 ? 1.15 : -0.32);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.98, r * 0.44, 0, Math.PI, Math.PI * 2);
+    ctx.strokeStyle = stage === 9 ? "rgba(165,243,252,0.42)" : "rgba(253,230,138,0.68)";
+    ctx.lineWidth = Math.max(2.2, r * 0.22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.56, r * 0.34, 0, Math.PI, Math.PI * 2);
+    ctx.strokeStyle = stage === 9 ? "rgba(103,232,249,0.28)" : "rgba(217,119,6,0.56)";
+    ctx.lineWidth = Math.max(1.5, r * 0.13);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 블랙홀 (궁수자리 A*): 칠흑 특이점 + 어두운 배경에서도 확 띄는 은은한 보라-청백 사건의 지평선 링!
+  if (st.kind === "blackhole") {
+    const gg = ctx.createRadialGradient(0, 0, r * 0.72, 0, 0, r * 1.55);
+    gg.addColorStop(0, "rgba(0,0,0,1)");
+    gg.addColorStop(0.28, "rgba(168,85,247,0.72)");
+    gg.addColorStop(0.56, "rgba(56,189,248,0.34)");
+    gg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = gg;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 칠흑같은 순수 블랙홀 코어 (파란 테두리 없음!)
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#000000";
+    ctx.fill();
+
+    // 적 블랙홀 전용: 4겹 시공간 붕괴 이펙트 (shadowBlur 0회 · r 비례!)
+    if (!isPlayer) {
+      const lw = Math.max(1.5, r * 0.045);
+      // ① 안쪽으로 수축하며 빨려 들어가는 중력 우물 역맥동 링
+      for (let w = 0; w < 2; w++) {
+        const ph = (tClock * 0.65 + w * 0.5) % 1;
+        const wr = r * (1.92 - ph * 0.90);
+        ctx.beginPath();
+        ctx.arc(0, 0, wr, 0, Math.PI * 2);
+        ctx.strokeStyle = w === 0 ? `rgba(192,132,252,${(1 - ph) * 0.52})` : `rgba(56,189,248,${(1 - ph) * 0.40})`;
+        ctx.lineWidth = lw * (1.1 - ph * 0.5);
+        ctx.stroke();
+      }
+      // ② 불규칙하게 일렁이는 외곽 시공간 왜곡 링
+      ctx.beginPath();
+      const segs = 36;
+      for (let k = 0; k <= segs; k++) {
+        const a = (k / segs) * Math.PI * 2;
+        const warp = Math.sin(a * 6 + tClock * 4.8) * 0.065 + Math.cos(a * 9 - tClock * 3.4) * 0.04;
+        const rr = r * (1.16 + warp);
+        const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = "rgba(232,121,249,0.72)";
+      ctx.lineWidth = lw * 1.15;
+      ctx.stroke();
+      // ③ 역회전 소용돌이 균열 아크 4줄
+      for (let k = 0; k < 4; k++) {
+        const a0 = -tClock * (2.2 - (k % 2) * 0.6) + k * (Math.PI / 2);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (1.07 + (k % 2) * 0.22), a0, a0 + 0.95);
+        ctx.strokeStyle = k % 2 === 0 ? "rgba(216,180,254,0.88)" : "rgba(125,211,252,0.75)";
+        ctx.lineWidth = lw * (1.25 - (k % 2) * 0.35);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // 항성·펄서 코로나 글로우
+  if (st.kind === "star" || st.kind === "pulsar" || stage === 16 || stage === 17 || stage === 18) {
+    let g1 = "rgba(251,191,36,0.62)", g2 = "rgba(251,191,36,0.18)", haloMul = 2.15;
+    if (st.kind === "pulsar") { g1 = "rgba(129,140,248,0.65)"; g2 = "rgba(129,140,248,0.18)"; }
+    else if (stage === 16) { g1 = "rgba(56,189,248,0.82)"; g2 = "rgba(56,189,248,0.28)"; haloMul = 2.45; } // 청색거성
+    else if (stage === 17) { g1 = "rgba(250,204,21,0.82)"; g2 = "rgba(250,204,21,0.28)"; haloMul = 2.45; } // 황색거성
+    else if (stage === 18) { g1 = "rgba(248,113,113,0.82)"; g2 = "rgba(239,68,68,0.28)"; haloMul = 2.45; } // 적색거성
+    const pulse = (stage >= 16 && stage <= 18) ? (1 + Math.sin(tClock * 2.6 + stage) * 0.09) : 1;
+    const hr = r * haloMul * pulse;
+    const g = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, hr);
+    g.addColorStop(0, g1);
+    g.addColorStop(0.45, g2);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, hr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 청색거성(16) · 황색거성(17) · 적색거성(18): 무늬 없이 순수하게 색깔 빛만 나는 항성!
+  if (stage === 16 || stage === 17 || stage === 18) {
+    const cMid = stage === 16 ? "#38bdf8" : (stage === 17 ? "#facc15" : "#f87171");
+    const cOut = stage === 16 ? "#0284c7" : (stage === 17 ? "#ca8a04" : "#dc2626");
+    const coreG = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r * 1.05);
+    coreG.addColorStop(0, "#ffffff");
+    coreG.addColorStop(0.55, cMid);
+    coreG.addColorStop(1, cOut);
+    ctx.fillStyle = coreG;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // 100% 실제 NASA 사진 스프라이트 (0~15, 19~20단계) + 입체 이중 고리 (토성·천왕성)
+  const pImg = PLANET_IMGS[stage];
+  if (pImg && pImg.complete && pImg.naturalWidth > 0) {
+    if (stage === 10) {
+      // 토성: 실사 고리까지 s10.png에 들어 있음 → 원형 클립·회전 없이, 구체 반지름이 r과 같아지도록 그린다
+      // (512px 스프라이트에서 토성 구체 반지름 103.2px = 반쪽 256px의 0.4031배 → r / 0.4031 = r * 2.4805)
+      const dr = r * 2.4805;
+      ctx.drawImage(pImg, -dr, -dr, dr * 2, dr * 2);
+      ctx.restore();
+      return;
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.rotate(rot * 0.24);
+    const dr = r * 1.07; // 가장자리 1~2px 검정 테두리 완벽 제거
+    ctx.drawImage(pImg, -dr, -dr, dr * 2, dr * 2);
+    ctx.restore();
+
+
+
+    // 행성 앞쪽 이중 고리 (토성·천왕성) — 토성(10)은 실사 고리를 스프라이트에 포함
+    if (st.kind === "ring" && stage !== 10) {
+      ctx.save();
+      ctx.rotate(stage === 9 ? 1.15 : -0.32);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.98, r * 0.44, 0, 0, Math.PI);
+      ctx.strokeStyle = stage === 9 ? "rgba(165,243,252,0.52)" : "rgba(253,230,138,0.82)";
+      ctx.lineWidth = Math.max(2.2, r * 0.22);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.56, r * 0.34, 0, 0, Math.PI);
+      ctx.strokeStyle = stage === 9 ? "rgba(103,232,249,0.34)" : "rgba(217,119,6,0.68)";
+      ctx.lineWidth = Math.max(1.5, r * 0.13);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+
+  // 지구형·가스형 대기권 글로우
+  if (st.kind === "earth" || st.kind === "band") {
+    const atmo = ctx.createRadialGradient(0, 0, r * 0.85, 0, 0, r * 1.28);
+    atmo.addColorStop(0, stage === 11 ? "rgba(56,189,248,0.38)" : (stage === 12 ? "rgba(96,165,250,0.32)" : "rgba(253,224,71,0.18)"));
+    atmo.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = atmo;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 본체 3D 구체
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.save();
+  ctx.clip();
+
+  const bodyG = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.06, 0, 0, r * 1.08);
+  bodyG.addColorStop(0, st.c1);
+  bodyG.addColorStop(0.72, st.c2);
+  bodyG.addColorStop(1, "rgba(2,6,23,0.94)");
+  ctx.fillStyle = bodyG;
+  ctx.fillRect(-r, -r, r * 2, r * 2);
+
+  if (st.kind === "rock") {
+    ctx.fillStyle = "rgba(15,23,42,0.38)";
+    ctx.beginPath(); ctx.ellipse(-r * 0.25, -r * 0.1, r * 0.35, r * 0.22, 0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(r * 0.32, r * 0.28, r * 0.24, r * 0.18, -0.3, 0, Math.PI * 2); ctx.fill();
+  } else if (st.kind === "crater") {
+    const cr = [[-0.28,-0.22,0.22],[0.3,0.16,0.18],[-0.1,0.36,0.16],[0.15,-0.38,0.12]];
+    for (const [cx, cy, cs] of cr) {
+      ctx.beginPath(); ctx.arc(cx * r, cy * r, cs * r, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(30,41,59,0.42)"; ctx.fill();
+      ctx.strokeStyle = "rgba(241,245,249,0.25)"; ctx.lineWidth = Math.max(0.8, r * 0.04); ctx.stroke();
+    }
+  } else if (st.kind === "ice") {
+    ctx.strokeStyle = "rgba(255,255,255,0.48)";
+    ctx.lineWidth = Math.max(0.9, r * 0.045);
+    ctx.beginPath(); ctx.moveTo(-r*0.7, -r*0.2); ctx.lineTo(-r*0.1, r*0.05); ctx.lineTo(r*0.65, -r*0.3); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-r*0.3, r*0.55); ctx.lineTo(r*0.2, r*0.1); ctx.lineTo(r*0.7, r*0.35); ctx.stroke();
+  } else if (st.kind === "plain") {
+    if (stage === 9) {
+      ctx.fillStyle = "rgba(255,255,255,0.75)";
+      ctx.beginPath(); ctx.ellipse(0, -r * 0.84, r * 0.42, r * 0.16, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(124,45,18,0.45)";
+      ctx.beginPath(); ctx.ellipse(0.1 * r, 0.15 * r, r * 0.48, r * 0.11, -0.2, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = "rgba(120,53,15,0.55)";
+      ctx.beginPath(); ctx.arc(-r*0.2, r*0.2, r*0.14, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(r*0.3, -r*0.25, r*0.11, 0, Math.PI*2); ctx.fill();
+    }
+  } else if (st.kind === "earth") {
+    ctx.fillStyle = "rgba(34,197,94,0.86)";
+    ctx.beginPath(); ctx.ellipse(-r * 0.28, -r * 0.18, r * 0.44, r * 0.26, 0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(r * 0.32, r * 0.24, r * 0.36, r * 0.22, -0.35, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.42)";
+    ctx.beginPath(); ctx.ellipse(-r * 0.12 + Math.sin(rot) * r * 0.12, -r * 0.45, r * 0.56, r * 0.11, 0.15, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(r * 0.1 - Math.sin(rot) * r * 0.1, r * 0.42, r * 0.48, r * 0.10, -0.1, 0, Math.PI * 2); ctx.fill();
+  } else if (st.kind === "band" || st.kind === "ring") {
+    const bands = stage === 15
+      ? [[-0.55,"rgba(154,52,18,0.42)"],[-0.25,"rgba(254,243,199,0.38)"],[0.05,"rgba(194,65,12,0.46)"],[0.35,"rgba(253,230,138,0.35)"],[0.62,"rgba(124,45,18,0.36)"]]
+      : [[-0.45,"rgba(255,255,255,0.22)"],[-0.1,"rgba(15,23,42,0.18)"],[0.25,"rgba(255,255,255,0.20)"],[0.52,"rgba(15,23,42,0.16)"]];
+    for (const [by, col] of bands) {
+      ctx.fillStyle = col;
+      ctx.fillRect(-r, by * r, r * 2, r * 0.19);
+    }
+    if (stage === 15) {
+      ctx.fillStyle = "rgba(185,28,28,0.78)";
+      ctx.beginPath(); ctx.ellipse(r * 0.28, r * 0.22, r * 0.28, r * 0.15, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(254,215,170,0.65)"; ctx.lineWidth = Math.max(0.8, r * 0.04); ctx.stroke();
+    }
+    if (stage === 12) {
+      ctx.fillStyle = "rgba(15,23,42,0.48)";
+      ctx.beginPath(); ctx.ellipse(-r * 0.22, r * 0.18, r * 0.22, r * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (st.kind === "star") {
+    ctx.fillStyle = "rgba(255,255,255,0.32)";
+    ctx.beginPath(); ctx.arc(-r*0.25, -r*0.22, r*0.42, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    ctx.beginPath(); ctx.arc(r*0.32, r*0.26, r*0.24, 0, Math.PI*2); ctx.fill();
+  }
+
+  const spec = ctx.createRadialGradient(-r * 0.38, -r * 0.38, 0, -r * 0.38, -r * 0.38, r * 0.6);
+  spec.addColorStop(0, "rgba(255,255,255,0.34)");
+  spec.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = spec;
+  ctx.fillRect(-r, -r, r * 2, r * 2);
+  ctx.restore();
+
+  if (st.kind === "ring") {
+    ctx.save();
+    ctx.rotate(stage === 9 ? 1.15 : -0.32);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.98, r * 0.44, 0, 0, Math.PI);
+    ctx.strokeStyle = stage === 9 ? "rgba(165,243,252,0.58)" : "rgba(253,230,138,0.88)";
+    ctx.lineWidth = Math.max(2.2, r * 0.22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.56, r * 0.34, 0, 0, Math.PI);
+    ctx.strokeStyle = stage === 9 ? "rgba(103,232,249,0.40)" : "rgba(217,119,6,0.72)";
+    ctx.lineWidth = Math.max(1.5, r * 0.13);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (st.kind !== "star") {
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.strokeStyle = st.kind === "earth" ? "rgba(125,211,252,0.65)" : "rgba(255,255,255,0.22)";
+    ctx.lineWidth = Math.max(1, r * 0.05);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function step() {
+  tClock += 0.02;
+
+  // 우주 배경 그리기
+  const bg = ctx.createRadialGradient(W * 0.5, H * 0.42, 30, W * 0.5, H * 0.5, Math.max(W, H) * 0.85);
+  bg.addColorStop(0, player.stage === 21 ? "#1b0d30" : "#0b1228");
+  bg.addColorStop(0.55, "#050814");
+  bg.addColorStop(1, "#020308");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // 배경 패럴랙스 오프셋 (모든 줌 배율에서 화면 픽셀 기준 동일한 부드러운 속도!)
+  const targetBgX = playing ? -(player.x - W / 2) * camZoom * 0.34 : 0;
+  const targetBgY = playing ? -(player.y - H / 2) * camZoom * 0.34 : 0;
+  bgOffX += (targetBgX - bgOffX) * 0.07;
+  bgOffY += (targetBgY - bgOffY) * 0.07;
+
+  if (nebulaReady && nebulaImg.naturalWidth > 0) {
+    const iw = nebulaImg.naturalWidth, ih = nebulaImg.naturalHeight;
+    const sc = Math.max(W / iw, H / ih) * 1.48; // 넓은 이동폭에서도 가장자리 틈 방지용 48% 여유 확대
+    const dw = iw * sc, dh = ih * sc;
+    const maxShiftX = Math.max(0, (dw - W) / 2);
+    const maxShiftY = Math.max(0, (dh - H) / 2);
+    const ox = Math.max(-maxShiftX, Math.min(maxShiftX, bgOffX));
+    const oy = Math.max(-maxShiftY, Math.min(maxShiftY, bgOffY));
+    ctx.save();
+    ctx.globalAlpha = 0.88;
+    ctx.drawImage(nebulaImg, (W - dw) / 2 + ox, (H - dh) / 2 + oy, dw, dh);
+    ctx.restore();
+  } else {
+    nebulae.forEach(n => {
+      const nx = n.x + bgOffX * 0.8;
+      const ny = n.y + bgOffY * 0.8;
+      const g = ctx.createRadialGradient(nx, ny, 10, nx, ny, n.r);
+      g.addColorStop(0, n.col); g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(nx, ny, n.r, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  stars.forEach(s => {
+    s.p += s.sp;
+    const a = 0.25 + (Math.sin(s.p) * 0.5 + 0.5) * 0.72;
+    const sx = ((s.x + bgOffX * 1.8) % W + W) % W;
+    const sy = ((s.y + bgOffY * 1.8) % H + H) % H;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = s.col;
+    ctx.beginPath(); ctx.arc(sx, sy, s.r, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // 가끔 별똥별
+  if (Math.random() < 0.008) {
+    meteors.push({ x: Math.random() * W * 0.8, y: -10, vx: 5 + Math.random() * 4, vy: 3 + Math.random() * 3, life: 1 });
+  }
+  for (let i = meteors.length - 1; i >= 0; i--) {
+    const m = meteors[i];
+    m.x += m.vx; m.y += m.vy; m.life -= 0.025;
+    if (m.life <= 0) { meteors.splice(i, 1); continue; }
+    ctx.globalAlpha = m.life * 0.7;
+    ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x - m.vx * 5, m.y - m.vy * 5); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  if (playing) {
+    // 진화할수록 카메라 부드럽게 줌아웃 (시점이 점점 뒤로!)
+    camZoom += (targetZoom() - camZoom) * 0.15;
+    // 🐎 말머리성운 범위 수명 (3초 = 180프레임 @60fps · 일시정지 중에는 멈춤)
+    if (!pausedForPerk && !pausedForModal) {
+      for (let zi = nebulaZones.length - 1; zi >= 0; zi--) {
+        nebulaZones[zi].life -= 1 / 60;
+        if (nebulaZones[zi].life <= 1e-9) nebulaZones.splice(zi, 1);
+      }
+      nebulaSlowTimer = 0;
+      for (let zi = 0; zi < nebulaZones.length; zi++) {
+        if (nebulaZones[zi].life > nebulaSlowTimer) nebulaSlowTimer = nebulaZones[zi].life;
+      }
+    }
+    const pr = getPlayerR() * (1 + player.bounce * 0.14);
+    // 💚 나노 재생 / 👑 은하 연쇄 폭발 (5초마다 HP 자동 회복!)
+    if (((perks.regen || 0) > 0 || awakened.galaxy) && player.hp > 0 && player.hp < maxHp) {
+      regenTimer += 1;
+      if (regenTimer >= 300) {
+        regenTimer = 0;
+        const healAmt = awakened.galaxy ? 10 : (perks.regen >= 3 ? 6 : perks.regen * 2);
+        player.hp = Math.min(maxHp, player.hp + healAmt);
+        floats.push({ x: player.x, y: player.y - pr - 10, text: `+${healAmt} HP`, life: 1.0, col: "#4ade80" });
+      }
+    }
+    // 🌍 생명권 대기 특성: 6초마다 HP +3 자동 회복
+    if (activeTraits.biosphere && player.hp > 0 && player.hp < maxHp && !pausedForPerk && !pausedForModal) {
+      traitRegenTimer += 1;
+      if (traitRegenTimer >= 360) {
+        traitRegenTimer = 0;
+        player.hp = Math.min(maxHp, player.hp + 3);
+        floats.push({ x: player.x, y: player.y - pr - 18, text: "🌍 +3 HP", life: 0.9, col: "#4ade80" });
+      }
+    }
+    // 🌀 중력 펄스 (파동으로 작은 천체·파편 흡입 & 큰 적 밀쳐 냄! 중력 성채 단독 발동 포함)
+    if (((perks.comet || 0) > 0 || awakened.fortress) && !pausedForPerk && !pausedForModal) {
+      window._cometCd = (window._cometCd || 0) + 1;
+      const pulseInterval = awakened.fortress ? 115 : (perks.comet >= 3 ? 150 : (perks.comet === 2 ? 190 : 240));
+      if (window._cometCd >= pulseInterval) {
+        window._cometCd = 0;
+        // 줌아웃·거성에서도 비율이 똑같이 시원하게 퍼지는 pr 비례 중력 펄스 반경!
+        const pRange = awakened.fortress ? Math.max(pr + 165, pr * 3.8)
+          : (perks.comet >= 3 ? Math.max(pr + 125, pr * 3.1)
+          : (perks.comet === 2 ? Math.max(pr + 82, pr * 2.5)
+          : Math.max(pr + 49, pr * 1.95)));
+        const pullPower = awakened.fortress ? 3.2 : (perks.comet >= 3 ? 2.5 : 1.7 + perks.comet * 0.35);
+        const pushPower = awakened.fortress ? 3.6 : (perks.comet >= 3 ? 2.8 : 1.9 + perks.comet * 0.4);
+        comets.push({ x: player.x, y: player.y, r: pr + 6, maxR: pRange, life: 1 });
+        tone(140, 290, 0.22, "sine", 0.09);
+        for (const en of entities) {
+          const dx = en.x - player.x, dy = en.y - player.y;
+          const d = Math.hypot(dx, dy) || 1;
+          if (d < pRange) {
+            const falloff = 1 - d / pRange;
+            if (en.stage <= player.stage || (player.stage === 21 && (en.stage !== 22 || isMaxLv()))) {
+              en.vx -= (dx / d) * pullPower * falloff;
+              en.vy -= (dy / d) * pullPower * falloff;
+            } else {
+              en.vx += (dx / d) * pushPower * falloff;
+              en.vy += (dy / d) * pushPower * falloff;
+            }
+          }
+        }
+        for (const sh of shards) {
+          const dx = sh.x - player.x, dy = sh.y - player.y;
+          const d = Math.hypot(dx, dy) || 1;
+          if (d < pRange) {
+            const falloff = 1 - d / pRange;
+            sh.vx -= (dx / d) * (pullPower * 1.3) * falloff;
+            sh.vy -= (dy / d) * (pullPower * 1.3) * falloff;
+          }
+        }
+      }
+    }
+    for (let ci = comets.length - 1; ci >= 0; ci--) {
+      const c = comets[ci];
+      if (!pausedForPerk && !pausedForModal) {
+        c.r += (c.maxR - c.r) * 0.14;
+        c.life -= 0.036;
+      }
+      if (c.life <= 0) comets.splice(ci, 1);
+    }
+    ctx.save();
+    const shkX = shakeAmt > 0.2 ? (Math.random() - 0.5) * shakeAmt : 0;
+    const shkY = shakeAmt > 0.2 ? (Math.random() - 0.5) * shakeAmt : 0;
+    shakeAmt *= 0.84;
+    ctx.translate(W / 2 + shkX, H / 2 + shkY);
+    ctx.scale(camZoom, camZoom);
+    ctx.translate(-W / 2, -H / 2);
+    // 🐎 말머리성운 범위(3초): 서서히 부풀며 페이드인 → 유지 → 페이드아웃 + 은은한 원형 경계/안개 글로우 (shadowBlur 0회!)
+    for (let zi = 0; zi < nebulaZones.length; zi++) {
+      const nz = nebulaZones[zi];
+      const nProg = 1 - Math.max(0, nz.life) / nz.maxLife; // 0 → 1 (3초 경과율)
+      const nFadeIn = Math.min(1, nProg / 0.14);
+      const nFadeOut = Math.min(1, Math.max(0, nz.life) / 0.65);
+      const nAlpha = 0.72 * Math.min(nFadeIn, nFadeOut);
+      if (nAlpha <= 0.004) continue;
+      const nGrow = Math.min(1, nProg / 0.16);
+      const zr = nz.r * (0.80 + 0.20 * (1 - Math.pow(1 - nGrow, 3))); // 0.80R → R로 부풀 듯 등장
+      const zInvZoom = 1 / Math.max(0.01, camZoom);
+      ctx.save();
+      ctx.translate(nz.x, nz.y);
+      // 자홍빛 안개 글로우 (원형 · 범위 밖으로 새지 않음)
+      const zg = ctx.createRadialGradient(0, 0, zr * 0.18, 0, 0, zr);
+      zg.addColorStop(0, `rgba(244,114,182,${(nAlpha * 0.18).toFixed(3)})`);
+      zg.addColorStop(0.62, `rgba(192,132,252,${(nAlpha * 0.13).toFixed(3)})`);
+      zg.addColorStop(0.9, `rgba(232,121,249,${(nAlpha * 0.10).toFixed(3)})`);
+      zg.addColorStop(1, "rgba(244,114,182,0)");
+      ctx.fillStyle = zg;
+      ctx.beginPath(); ctx.arc(0, 0, zr, 0, Math.PI * 2); ctx.fill();
+      // 실사 말머리성운 이미지
+      if (NEBULA_IMG.complete && NEBULA_IMG.naturalWidth > 0) {
+        const hs = zr * 1.06;
+        ctx.globalAlpha = nAlpha;
+        ctx.drawImage(NEBULA_IMG, -hs, -hs, hs * 2, hs * 2);
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+    }
+    if (!pausedForPerk && !pausedForModal) {
+      // 플레이어 부드러운 이동 (초광속 추진 + 트레이드오프 특성 반영)
+      const baseEase = awakened.horizon ? 0.26 : ((perks.speed || 0) >= 3 ? 0.22 : Math.min(0.20, 0.14 * (1 + (perks.speed || 0) * 0.09)));
+      const traitSpdMul = (activeTraits.solarwind ? 1.25 : 1) * (activeTraits.unstable ? 0.92 : 1);
+      let moveEase = Math.min(0.32, baseEase * traitSpdMul);
+      // 🐎 말머리성운 범위 안에 들어온 플레이어도 적 천체와 똑같이 0.21× 슬로우 (기존 0.42× 대비 2배 더 느림!)
+      for (let zi = 0; zi < nebulaZones.length; zi++) {
+        const nz = nebulaZones[zi];
+        if (nz.life > 0 && Math.hypot(player.x - nz.x, player.y - nz.y) < nz.r) { moveEase *= 0.21; break; }
+      }
+      player.x += (player.tx - player.x) * moveEase;
+      player.y += (player.ty - player.y) * moveEase;
+      player.bounce *= 0.84;
+      if (player.inv > 0) player.inv--;
+    }
+
+    // 🪐 빙하 고리 특성: 내 주위를 감싸는 실버 얼음 고리
+    if (activeTraits.icering) {
+      ctx.save();
+      ctx.translate(player.x, player.y);
+      ctx.rotate(tClock * 0.4);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pr + 16, (pr + 16) * 0.38, 0.2, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(186, 230, 253, 0.65)";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 🪨 내 중력권 주위를 공전하다가 스르륵 본체로 흡수돼 경험치 주는 조각들!
+    for (let ai = ambientRocks.length - 1; ai >= 0; ai--) {
+      const ar = ambientRocks[ai];
+      if (!pausedForPerk && !pausedForModal) {
+        ar.ang += ar.spd;
+        if (ar.orbitLife === undefined) ar.orbitLife = 260 + Math.random() * 140;
+        ar.orbitLife -= 1;
+        // 6개 이상 쌓이거나 시간이 다 되면 본체로 빨려 들어가며 +1 EXP 흡수!
+        if (ar.orbitLife <= 0 || ambientRocks.length > 8) {
+          ar.pulling = true;
+          ar.dist -= Math.max(1.1, (pr * 0.20 + Math.max(0, ar.dist)) * 0.14);
+          ar.spd += 0.008;
+        }
+        const absorbFloor = -pr * 0.25;
+        if (ar.dist <= absorbFloor) {
+          let axp = 1;
+          if (activeTraits.collapse) axp = 2;
+          player.xp += axp;
+          eatCount += 1;
+          playEat(Math.max(0, player.stage - 2));
+          floats.push({ x: player.x, y: player.y - pr - 6, text: `+${axp} 조각흡수`, life: 0.55, col: "#e0f2fe" });
+          ambientRocks.splice(ai, 1);
+          updateHud();
+          if (checkLevelUp(pr)) break;
+          continue;
+        }
+      }
+      // 거성·초거성에서도 항상 행성 반지름만큼 시원하게 바깥으로 돌게 pr 비례 궤도 적용!
+      const distScale = Math.max(1, pr / 28);
+      const orbitR = ar.pulling
+        ? Math.max(0, pr * 1.50 + ar.dist * distScale)
+        : (pr * 1.50 + Math.max(0, ar.dist) * distScale);
+      const ax = player.x + Math.cos(ar.ang) * orbitR;
+      const ay = player.y + Math.sin(ar.ang) * orbitR * 0.88;
+      // 🪨 공전 부스러기도 미세한 중력으로 주변 작은 천체·파편을 은근히 끌어당김!
+      if (!pausedForPerk && !pausedForModal) {
+        const rockGravR = Math.max(46, pr * 1.15);
+        for (let ei = 0; ei < entities.length; ei++) {
+          const en = entities[ei];
+          if (en.stage > player.stage && player.stage !== 21) continue;
+          if (en.stage === 22 && !isMaxLv()) continue; // 안드로메다 은하는 Lv.26 전까지 내 중력에 끌리지 않음
+          const rdx = ax - en.x, rdy = ay - en.y;
+          const rd = Math.hypot(rdx, rdy) || 1;
+          if (rd < rockGravR) {
+            const rf = 1 - rd / rockGravR;
+            const rp = rf * rf * 0.045;
+            en.vx += (rdx / rd) * rp;
+            en.vy += (rdy / rd) * rp;
+          }
+        }
+        for (let si = 0; si < shards.length; si++) {
+          const sh = shards[si];
+          const sdx = ax - sh.x, sdy = ay - sh.y;
+          const sd = Math.hypot(sdx, sdy) || 1;
+          if (sd < rockGravR) {
+            const sf = 1 - sd / rockGravR;
+            sh.vx += (sdx / sd) * sf * 0.09;
+            sh.vy += (sdy / sd) * sf * 0.09;
+          }
+        }
+      }
+      const visArR = Math.max(ar.r, 2.6 / Math.max(0.02, camZoom));
+      ctx.fillStyle = ar.col;
+      ctx.globalAlpha = ar.orbitLife !== undefined && ar.orbitLife <= 30 ? 0.95 : 0.78;
+      ctx.beginPath(); ctx.arc(ax, ay, visArR, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 궤도 위성 위치 계산 & 그리기 (위성 궤도포 특수능력)
+    const satPositions = [];
+    const satEvo = (perks.sat || 0) >= 3;
+    const satN = awakened.superring ? 6 : (satEvo ? 4 : (perks.sat || 0));
+    for (let si = 0; si < satN; si++) {
+      const ang = tClock * 2.0 + (si * Math.PI * 2) / satN;
+      const satRad = Math.max(satEvo ? pr + 58 : pr + 40, pr * (satEvo ? 2.1 : 1.75));
+      const sx = player.x + Math.cos(ang) * satRad;
+      const sy = player.y + Math.sin(ang) * satRad;
+      satPositions.push({ x: sx, y: sy });
+      ctx.beginPath();
+      ctx.arc(sx, sy, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fill();
+      ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 2; ctx.stroke();
+    }
+
+    // 플라즈마 파동 (wave / 솔라 플레어 / 👑 빅뱅 파동)
+    if (!pausedForPerk && ((perks.wave || 0) > 0 || awakened.bigbang)) {
+      waveTimer++;
+      const waveInterval = awakened.bigbang ? 190 : ((perks.wave || 0) >= 3 ? 260 : Math.max(300, 380 - (perks.wave || 0) * 35));
+      if (waveTimer >= waveInterval) {
+        waveTimer = 0;
+        const maxR = awakened.bigbang ? pr + Math.max(95, pr * 2.2) : ((perks.wave || 0) >= 3 ? pr + Math.max(72, pr * 1.35) : ((perks.wave || 0) >= 2 ? pr + Math.max(66, pr * 1.0) : pr + Math.max(56, pr * 0.75)));
+        waveRings.push({ x: player.x, y: player.y, r: pr + 8, maxR });
+        tone(220, 480, 0.14, "sine", 0.08);
+      }
+    }
+    for (let wi = waveRings.length - 1; wi >= 0; wi--) {
+      const wr = waveRings[wi];
+      if (!pausedForPerk && !pausedForModal) wr.r += 4.2;
+      const alpha = Math.max(0, 1 - wr.r / wr.maxR);
+      ctx.beginPath();
+      ctx.arc(wr.x, wr.y, wr.r, 0, Math.PI * 2);
+      ctx.strokeStyle = awakened.bigbang ? `rgba(250,204,21,${alpha})` : `rgba(251,146,60,${alpha})`;
+      ctx.lineWidth = awakened.bigbang ? 5 : 3;
+      ctx.stroke();
+      if (wr.r >= wr.maxR) waveRings.splice(wi, 1);
+    }
+
+    // 엔티티 이동 & 충돌
+    for (let i = entities.length - 1; i >= 0; i--) {
+      const en = entities[i];
+      if (!pausedForPerk && !pausedForModal) {
+        en.rot += en.vrot;
+
+        // 중력 자석 (-15% 너프) + 자성 핵/중력 그물 특성 + 블랙홀 궁극 흡입!
+        if ((player.stage === 21 && (en.stage !== 22 || isMaxLv())) || en.stage <= player.stage) {
+          const dx = player.x - en.x, dy = player.y - en.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const magEvo = (perks.magnet || 0) >= 3;
+          const magLv = perks.magnet || 0;
+          const magTraitMul = (activeTraits.magcore ? 1.3 : 1) * (activeTraits.gravnet ? 1.45 : 1);
+          const range = ((player.stage === 21 || awakened.horizon) ? Math.max(185, pr * 2.5) : (magEvo ? Math.max(125, pr * 2.2) : (magLv >= 2 ? Math.max(96, pr * 1.85) : (magLv === 1 ? Math.max(80, pr * 1.55) : 52)))) * magTraitMul;
+          if (d < range) {
+            const strength = ((player.stage === 21 || awakened.horizon) ? 2.0 : (magEvo ? 1.4 : (magLv > 0 ? (0.62 + magLv * 0.25) : 0.42))) * (activeTraits.magcore ? 1.25 : 1);
+            const pull = (1 - d / range) * strength;
+            en.vx += (dx / d) * pull * 0.16;
+            en.vy += (dy / d) * pull * 0.16;
+          } else if (en.cracked && d < Math.max(range + 110, pr * 3.8)) {
+            // 거성·초거성에서도 날아가다 자연스럽게 감속되며 내 중력에 스르륵 잡혀 되돌아옴! (사이드 이탈 시 탈출 가능)
+            const maxGravR = Math.max(range + 110, pr * 3.8);
+            const gFall = Math.max(0, 1 - d / maxGravR);
+            const gPull = gFall * gFall * 0.22;
+            en.vx = en.vx * 0.992 + (dx / d) * gPull;
+            en.vy = en.vy * 0.992 + (dy / d) * gPull;
+            en.vx += (dx / d) * gPull;
+            en.vy += (dy / d) * gPull;
+          }
+        } else if (!pausedForPerk && !pausedForModal) {
+          // 🌀 큰 위험 천체의 실제 중력 끌어당김! (은근한 슬링샷/긴장감)
+          const gdx = en.x - player.x, gdy = en.y - player.y;
+          const gd = Math.hypot(gdx, gdy) || 1;
+          const gRange = en.stage === 21 ? Math.max(en.r * 6.0, pr * 6.5) : en.r * 4.4;
+          if (gd < gRange && gd > pr + en.r * 0.9) {
+            const gResist = activeTraits.biosphere ? 0.65 : 1;
+            // 모든 적 블랙홀은 레벨/크기와 무관하게 가장 큰 블랙홀 기준(최대 기본 세기 0.56 × 3.0)으로 동일하게 흡입!
+            const gBase = en.stage === 21 ? 0.56 : (0.28 + Math.min(0.28, (en.stage - player.stage) * 0.05));
+            const bhGravMul = en.stage === 21 ? 3.0 : 1;
+            const gForce = (1 - gd / gRange) * gBase * gResist * bhGravMul;
+            if (activeTraits.solarwind && gd < en.r * 2.2) {
+              // 항성풍 추진: 아주 가까울 때 약한 척력으로 밀어내기
+              en.vx -= (gdx / gd) * 0.06;
+              en.vy -= (gdy / gd) * 0.06;
+            } else {
+              player.x += (gdx / gd) * gForce;
+              player.y += (gdy / gd) * gForce;
+              player.tx += (gdx / gd) * gForce * 0.35;
+              player.ty += (gdy / gd) * gForce * 0.35;
+            }
+          }
+        }
+
+        // 🕳️ 적 블랙홀(stage 21, 소/중/대): 자석 10% 강도로 주변 행성·파편·더 작은 블랙홀까지 포식!
+        if (!pausedForPerk && !pausedForModal && en.stage === 21) {
+          const bhRange = Math.max(en.r * 3.8, pr * 6.5); // 작은 블랙홀도 큰 애처럼 주변 행성·파편을 확실히 빨아들임!
+          for (let oi = entities.length - 1; oi >= 0; oi--) {
+            if (oi === i) continue;
+            const other = entities[oi];
+            if (!other) continue;
+            // 블랙홀끼리는 더 큰 블랙홀만 작은 블랙홀을 삼킴!
+            if (other.stage === 22) continue; // 적 블랙홀은 안드로메다 은하를 먹거나 끌지 못함
+            if (other.stage === 21 && other.r >= en.r - 1) continue;
+            const bdx = en.x - other.x, bdy = en.y - other.y;
+            const bd = Math.hypot(bdx, bdy) || 1;
+            if (bd < en.r + other.r * 0.55) {
+              const sc = en.bhScale || [10, 15, 20, 40, 60];
+              if (other.stage === 21) {
+                const nextStep = Math.min(4, (en.bhStep ?? en.bhTier ?? 0) + 1);
+                en.bhStep = nextStep;
+                en.r = sc[nextStep];
+                spawnPlanetBurst(other.x, other.y, other.r * 1.15, "#a855f7", "#020617");
+                floats.push({ x: en.x, y: en.y - en.r - 8, text: `블랙홀 병합! (${nextStep + 1}/5)`, life: 0.9, col: "#d8b4fe" });
+              } else {
+                en.bhAte = (en.bhAte || 0) + 1;
+                if (en.bhAte % 3 === 0 && (en.bhStep ?? en.bhTier ?? 0) < 4) {
+                  const nextStep = (en.bhStep ?? en.bhTier ?? 0) + 1;
+                  en.bhStep = nextStep;
+                  en.r = sc[nextStep];
+                  floats.push({ x: en.x, y: en.y - en.r - 8, text: `블랙홀 성장! (${nextStep + 1}/5)`, life: 0.85, col: "#c084fc" });
+                }
+                spawnShards(other.x, other.y, 3, other.stage, other.r);
+                spawnPlanetBurst(other.x, other.y, other.r * 0.85, "#7e22ce", "#0f172a");
+              }
+              entities.splice(oi, 1);
+              if (oi < i) i--;
+            } else if (bd < bhRange) {
+              const bPull = (1 - bd / bhRange) * 0.3485; // 0.2904 -> +20%
+              other.vx += (bdx / bd) * bPull;
+              other.vy += (bdy / bd) * bPull;
+            }
+          }
+          for (let si2 = shards.length - 1; si2 >= 0; si2--) {
+            const sh2 = shards[si2];
+            const sdx2 = en.x - sh2.x, sdy2 = en.y - sh2.y;
+            const sd2 = Math.hypot(sdx2, sdy2) || 1;
+            if (sd2 < en.r + sh2.r) {
+              shards.splice(si2, 1);
+            } else if (sd2 < bhRange) {
+              sh2.vx += (sdx2 / sd2) * 0.3485; // 0.2904 -> +20%
+              sh2.vy += (sdy2 / sd2) * 0.3485;
+            }
+          }
+        }
+
+        // 🌌 안드로메다 은하(stage 22): 주변 행성·파편·적 블랙홀을 중력으로 끌어당겨 포식!
+        if (!pausedForPerk && !pausedForModal && en.stage === 22) {
+          const galRange = en.r * 1.9;
+          const galCore = en.r * 0.72;
+          for (let oi = entities.length - 1; oi >= 0; oi--) {
+            if (oi === i) continue;
+            const other = entities[oi];
+            if (!other || other.stage === 22) continue; // 다른 안드로메다 은하는 제외
+            const gdx2 = en.x - other.x, gdy2 = en.y - other.y;
+            const gd2 = Math.hypot(gdx2, gdy2) || 1;
+            if (other.stage === 21) {
+              // 적 블랙홀은 안드로메다에 가까이 오면 먹히지 않고 강하게 튕겨 나감! (Lv.24 이하)
+              // 💥 Lv.25~26: 부딪힌 적 블랙홀은 튕겨 나가지 않고 그 자리에서 대폭발하며 소멸 + 말머리성운 3초 범위 슬로우
+              const bounceR = en.r * 0.92 + other.r;
+              if (gd2 < bounceR) {
+                if (player.stage === 21 && (player.bhLv || 0) >= 3) {
+                  const bx = other.x, by = other.y, br = other.r;
+                  // 1) 적 블랙홀 대폭발: 보라·자홍·백금 다중 링 + 파편
+                  for (let k = 0; k < 3; k++) {
+                    spawnPlanetBurst(bx, by, br * (1.25 + k * 0.45), k % 2 === 0 ? "#c084fc" : "#f472b6", "#ffffff");
+                  }
+                  spawnBurst(bx, by, 36, "#f472b6");
+                  spawnBurst(bx, by, 28, "#c084fc");
+                  spawnBurst(bx, by, 22, "#ffffff");
+                  burstRings.push({ x: bx, y: by, r: br * 0.5, maxR: br * 5.2, life: 1, col: "#f472b6" });
+                  burstRings.push({ x: bx, y: by, r: br * 0.3, maxR: br * 7.0, life: 0.85, col: "#e879f9" });
+                  burstRings.push({ x: bx, y: by, r: br * 0.9, maxR: br * 2.4, life: 0.95, col: "#ffffff", fill: true });
+                  shakeAmt = Math.max(shakeAmt, 26);
+                  haptic([25, 30, 45, 30, 110]);
+                  tone(180, 42, 0.5, "sawtooth", 0.16);
+                  tone(660, 90, 0.4, "triangle", 0.12);
+                  // 2) 폭발 지점에 말머리성운 3초 범위 생성 (동시 최대 3개 · 중복 폭발 스팸 방지)
+                  nebulaZones.push({ x: bx, y: by, r: Math.max(5400, br * 14.4), life: 7.0, maxLife: 7.0 });
+                  if (nebulaZones.length > 3) nebulaZones.splice(0, nebulaZones.length - 3);
+                  nebulaSlowTimer = Math.max(nebulaSlowTimer, 7.0);
+                  floats.push({ x: bx, y: by - Math.max(br * 1.4, 300), text: appLang === "ko" ? "🐎 말머리성운! 7초 슬로우" : "🐎 Horsehead Nebula! 7s Slow", life: 2.2, col: "#f472b6" });
+                  // 3) 적 블랙홀은 그 자리에서 소멸 (튕겨 나가지 않음)
+                  entities.splice(oi, 1);
+                  if (oi < i) i--;
+                } else {
+                  // Lv.24 이하: 기존처럼 보라색 충격파 링과 함께 강하게 튕겨 나감
+                  const nx = -(gdx2 / gd2), ny = -(gdy2 / gd2);
+                  const pushOut = bounceR - gd2 + 24;
+                  other.x += nx * pushOut;
+                  other.y += ny * pushOut;
+                  other.vx = nx * 8.5;
+                  other.vy = ny * 8.5;
+                  burstRings.push({ x: other.x, y: other.y, r: other.r * 0.6, maxR: other.r * 2.4, life: 0.7, col: "#c084fc" });
+                }
+              }
+              continue;
+            }
+            if (gd2 < galCore + other.r * 0.4) {
+              spawnShards(other.x, other.y, 2, other.stage, other.r);
+              spawnPlanetBurst(other.x, other.y, other.r * 0.9, "#fde68a", "#7c3aed");
+              entities.splice(oi, 1);
+              if (oi < i) i--;
+            } else if (gd2 < galRange) {
+              const gPull2 = (1 - gd2 / galRange) * 0.42;
+              other.vx += (gdx2 / gd2) * gPull2;
+              other.vy += (gdy2 / gd2) * gPull2;
+            }
+          }
+          for (let si2 = shards.length - 1; si2 >= 0; si2--) {
+            const sh2 = shards[si2];
+            const sdx2 = en.x - sh2.x, sdy2 = en.y - sh2.y;
+            const sd2 = Math.hypot(sdx2, sdy2) || 1;
+            if (sd2 < galCore + sh2.r) {
+              shards.splice(si2, 1);
+            } else if (sd2 < galRange) {
+              sh2.vx += (sdx2 / sd2) * 0.42;
+              sh2.vy += (sdy2 / sd2) * 0.42;
+            }
+          }
+        }
+
+        // 시간 감속장 (👑 시공 정지: -30% 감속 / ★진화 -18% / Lv.2 -12% / Lv.1 -6%)
+        const skillSlowMul = (en.stage > player.stage && ((perks.slow || 0) > 0 || awakened.timestop))
+          ? (awakened.timestop ? 0.70 : (perks.slow >= 3 ? 0.82 : (perks.slow >= 2 ? 0.88 : 0.94)))
+          : 1;
+        // 🐎 말머리성운 범위(AoE) 슬로우: 활성 성운 반경 안에 들어온 천체만 0.21× (기존 0.42× 대비 2배 더 느림 · 하한 0.14)
+        let inNebulaSlow = false;
+        for (let zi = 0; zi < nebulaZones.length; zi++) {
+          const nz = nebulaZones[zi];
+          if (nz.life > 0 && Math.hypot(en.x - nz.x, en.y - nz.y) < nz.r) { inNebulaSlow = true; break; }
+        }
+        const slowMul = inNebulaSlow ? Math.max(0.14, skillSlowMul * 0.21) : skillSlowMul;
+        const stageSpd = Math.min(1, 0.5 + player.stage * 0.08) * 0.90;
+        // 1~22단계 계단 없이 매끄럽게 이어지는 줌 연동 속도 곡선!
+        const zoomSpd = Math.min(26, Math.max(1, Math.pow(1 / Math.max(0.02, camZoom), 0.85)));
+        en.x += en.vx * slowMul * stageSpd * zoomSpd;
+        en.y += en.vy * slowMul * stageSpd * zoomSpd;
+        const wHalfW = (W / 2) / Math.max(0.008, camZoom);
+        const wHalfH = (H / 2) / Math.max(0.008, camZoom);
+        const killPad = Math.max(180, en.r * 1.35 + 180); // 큰 행성이 스폰 직후 즉사하지 않도록 r 비례 여유!
+        if (en.x < W / 2 - wHalfW - killPad || en.x > W / 2 + wHalfW + killPad || en.y < H / 2 - wHalfH - killPad || en.y > H / 2 + wHalfH + killPad) {
+          entities.splice(i, 1);
+          continue;
+        }
+      }
+
+      const minEnScreenR = en.stage <= player.stage ? 9.5 : 5.0; // 먹을 수 있는 작은 행성 최소 지름 19px!
+      const visEnR = Math.max(en.r, minEnScreenR / Math.max(0.02, camZoom));
+      drawBody(en.x, en.y, visEnR, en.stage, en.rot, false);
+      // 위험 천체 빨간 점선 띠 제거 (순수 실사 우주 뷰)
+      if (pausedForPerk) continue;
+
+
+    // 위성 궤도포 충돌 흡수 체크 (-10%)
+      let hitBySat = false;
+      if (en.stage <= player.stage) {
+        for (const sp of satPositions) {
+          if (Math.hypot(en.x - sp.x, en.y - sp.y) < en.r + (satEvo ? 14 : 9.5)) { hitBySat = true; break; }
+        }
+        if (!hitBySat) {
+          for (const wr of waveRings) {
+            const dw = Math.hypot(en.x - wr.x, en.y - wr.y);
+            if (Math.abs(dw - wr.r) < en.r + 10) { hitBySat = true; break; }
+          }
+        }
+      }
+
+      // 🌌 안드로메다 은하 전용 충돌 처리 (Lv.22~25 최종 위험요소 / Lv.26 포식 가능)
+      if (en.stage === 22) {
+        const gdist = Math.hypot(en.x - player.x, en.y - player.y);
+        if (gdist < pr + en.r * 0.78) {
+          if (isMaxLv()) {
+            // Lv.26 만렙: 포식 성공! 초호화 폭발 + EXP/흡수 보너스
+            entities.splice(i, 1);
+            galaxySlain = true;
+            try { localStorage.setItem("sg2_andromeda_eaten", "1"); } catch (_) {}
+            eatCount += 60;
+            player.xp += 2600;
+            player.bounce = 1;
+            shakeAmt = Math.max(shakeAmt, 22);
+            haptic([30, 40, 30, 40, 90]);
+            flashEl.classList.add("on");
+            setTimeout(() => flashEl.classList.remove("on"), 220);
+            for (let k = 0; k < 4; k++) {
+              spawnPlanetBurst(en.x, en.y, en.r * (1.1 + k * 0.4), k % 2 === 0 ? "#fde68a" : "#c084fc", "#7c3aed");
+            }
+            spawnBurst(en.x, en.y, 90, "#fef08a");
+            spawnBurst(en.x, en.y, 60, "#c084fc");
+            spawnBurst(en.x, en.y, 60, "#7dd3fc");
+            floats.push({ x: player.x, y: player.y - pr - 44, text: "🌌 안드로메다 흡수!!", life: 2.8, col: "#fde68a" });
+            floats.push({ x: player.x, y: player.y - pr - 72, text: appLang === "ko" ? "우주 정복 완료 · 흡수 +60 · EXP +2600" : "COSMOS CONQUERED · +60 Ate · EXP +2600", life: 2.6, col: "#fef08a" });
+            playEvolve();
+            updateHud();
+            continue;
+          } else if (player.inv <= 0) {
+            // Lv.22~25: 위험요소! 닿으면 -95 HP + 강한 반동 (포획 행성 방어·특성과 무관하게 baseDmg 95 고정)
+            const gDmg = 95;
+            player.hp = Math.max(0, player.hp - gDmg);
+            floats.push({ x: player.x, y: player.y - pr - 10, text: `⚠️ 안드로메다 충돌! -${gDmg} HP`, life: 1.7, col: "#f87171" });
+            haptic([50, 30, 90]);
+            shakeAmt = Math.max(shakeAmt, 18);
+            flashEl.classList.add("on");
+            setTimeout(() => flashEl.classList.remove("on"), 170);
+            spawnBurst(player.x, player.y, 28, "#f87171");
+            playHit();
+            player.inv = awakened.fortress ? 115 : 70;
+            const pushAng = Math.atan2(player.y - en.y, player.x - en.x);
+            const pushDist = Math.max(240, pr * 5.5);
+            const _wHW2 = (W / 2) / Math.max(0.008, camZoom) - 20;
+            const _wHH2 = (H / 2) / Math.max(0.008, camZoom) - 24;
+            player.tx = Math.max(W / 2 - _wHW2, Math.min(W / 2 + _wHW2, player.x + Math.cos(pushAng) * pushDist));
+            player.ty = Math.max(H / 2 - _wHH2 + 40, Math.min(H / 2 + _wHH2, player.y + Math.sin(pushAng) * pushDist));
+            // 안드로메다 은하도 반동으로 크게 밀려남
+            en.x += Math.cos(pushAng + Math.PI) * pr * 0.9;
+            en.y += Math.sin(pushAng + Math.PI) * pr * 0.9;
+            en.vx = Math.cos(pushAng + Math.PI) * 1.2;
+            en.vy = Math.sin(pushAng + Math.PI) * 1.2;
+            updateHud();
+            if (player.hp <= 0) {
+              playing = false;
+              document.getElementById("overStage").textContent = `${player.stage + 1 + (player.bhLv || 0)} / 26`;
+              document.getElementById("overEat").textContent = String(eatCount);
+              refreshShopUI();
+              recordTop5(player.stage + 1, eatCount);
+              document.getElementById("overModal").classList.add("show");
+            }
+          }
+        }
+        continue;
+      }
+
+      const dist = Math.hypot(en.x - player.x, en.y - player.y);
+      if (hitBySat || dist < pr + en.r * 0.78) {
+        if (en.stage <= player.stage || player.stage === 21) {
+          // 🪨 비슷한 크기(내 단계와 0~1단계 차이)는 2히트 박치기 손맛! (불안정 핵/위성/블랙홀은 1방)
+          const needsCrack = !hitBySat && player.stage < 21 && !activeTraits.unstable && en.stage >= player.stage - 1 && en.stage >= 1;
+          if (needsCrack && !en.cracked) {
+            en.cracked = true;
+            const pushA = Math.atan2(en.y - player.y, en.x - player.x);
+            const crackPush = Math.max(14, pr * 0.45);
+            const crackSpd = 2.6; // 매 프레임 zoomSpd가 이미 곱해지므로 화면 기준 일정한 얌전한 속도!
+            en.x += Math.cos(pushA) * crackPush;
+            en.y += Math.sin(pushA) * crackPush;
+            en.vx = Math.cos(pushA) * crackSpd;
+            en.vy = Math.sin(pushA) * crackSpd;
+            player.bounce = 0.8;
+            shakeAmt = Math.max(shakeAmt, 5.5);
+            const shCnt = activeTraits.icering ? 4 : 2;
+            spawnShards(en.x, en.y, shCnt, en.stage, en.r);
+            spawnBurst(en.x, en.y, 10, activeTraits.magma ? "#fb923c" : "#fde047");
+            if (activeTraits.magma) {
+              player.xp += 3;
+              floats.push({ x: en.x, y: en.y - 10, text: "🌋 융해 +3", life: 0.75, col: "#fb923c" });
+            } else {
+              floats.push({ x: en.x, y: en.y - 8, text: "💥 쩍!", life: 0.65, col: "#fef08a" });
+            }
+            playEat(en.stage);
+            if (navigator.vibrate) try { navigator.vibrate(14); } catch (e) {}
+            updateHud();
+            if (checkLevelUp(pr)) break;
+            continue;
+          }
+          // 흡수 성공! (경험치 공명 + 특성 보정)
+          let xpBonus = 0;
+          if (awakened.bigbang) {
+            xpBonus = 1;
+          } else if ((perks.xp || 0) >= 3) {
+            xpBonus = Math.random() < 0.55 ? 1 : 0;
+          } else if ((perks.xp || 0) >= 2) {
+            xpBonus = Math.random() < 0.35 ? 1 : 0;
+          } else if ((perks.xp || 0) === 1) {
+            xpBonus = Math.random() < 0.20 ? 1 : 0;
+          }
+          const baseXp = (en.stage === 21 && player.stage >= 21)
+            ? [3, 4, 5, 6, 7][Math.min(4, Math.max(0, en.bhStep ?? en.bhTier ?? 0))]
+            : (en.stage === player.stage ? 3 : (en.stage === player.stage - 1 ? 2 : 1));
+          let gainXp = baseXp + xpBonus;
+          const critChance = awakened.superring ? 0.18 : ((perks.crit || 0) >= 3 ? 0.16 : ((perks.crit || 0) >= 2 ? 0.11 : ((perks.crit || 0) === 1 ? 0.06 : 0)));
+          if (critChance > 0 && Math.random() < critChance) gainXp *= 2;
+          let traitXpMul = 1;
+          if (activeTraits.crust) traitXpMul *= 0.9;
+          if (activeTraits.unstable) traitXpMul *= 1.15;
+          if (activeTraits.collapse) traitXpMul *= 1.2;
+          gainXp = Math.max(1, Math.round(gainXp * traitXpMul));
+          eatCount += 1;
+          player.xp += gainXp;
+          player.bounce = 1;
+          shakeAmt = Math.max(shakeAmt, Math.min(8, 2.5 + en.stage * 0.25));
+          spawnShards(en.x, en.y, en.stage >= player.stage - 1 ? 2 : 1, en.stage, en.r);
+          spawnPlanetBurst(en.x, en.y, en.r, STAGES[en.stage].c1, STAGES[en.stage].c2);
+          floats.push({ x: en.x, y: en.y, text: `+${gainXp} EXP`, life: 1, col: en.stage === player.stage ? "#fde047" : "#7dd3fc" });
+          playEat(en.stage);
+          if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) {}
+          entities.splice(i, 1);
+          // 연쇄 붕괴 / 👑 은하 연쇄 폭발: 흡수 시 주변 먹을 수 있는 천체 추가 흡수
+          if ((perks.chain || 0) > 0 || awakened.galaxy) {
+            let maxChain = awakened.galaxy ? 3 : ((perks.chain || 0) >= 3 ? 2 : 1);
+            const cRad = awakened.galaxy ? Math.max(95, pr * 2.4) : ((perks.chain || 0) >= 3 ? Math.max(75, pr * 1.9) : Math.max(55, pr * 1.45));
+            for (let ci = entities.length - 1; ci >= 0 && maxChain > 0; ci--) {
+              const ce = entities[ci];
+              if (ce.stage <= player.stage && Math.hypot(ce.x - en.x, ce.y - en.y) < cRad) {
+                spawnBurst(ce.x, ce.y, 7, STAGES[ce.stage].c1);
+                player.xp += 1;
+                eatCount += 1;
+                entities.splice(ci, 1);
+                if (ci < i) i--;
+                maxChain--;
+              }
+            }
+          }
+
+          // 진화 체크! (블랙홀 이후에도 보유/가능 스킬·진화·각성이 전부 풀강될 때까지 계속 레벨업!)
+          if (checkLevelUp(pr)) break;
+          updateHud();
+        } else if (player.inv <= 0) {
+          // 반동 회피 / 양자 위상 / 시공 정지 체크
+          const dodgeChance = awakened.timestop ? 0.22 : ((perks.dodge || 0) >= 3 ? 0.18 : ((perks.dodge || 0) >= 2 ? 0.11 : ((perks.dodge || 0) === 1 ? 0.06 : 0)));
+          if (dodgeChance > 0 && Math.random() < dodgeChance) {
+            player.inv = 36;
+            floats.push({ x: player.x, y: player.y - pr, text: "회피!", life: 1.0, col: "#bae6fd" });
+            tone(520, 740, 0.09, "sine", 0.09);
+            continue;
+          }
+          // 더 큰 천체와 충돌!
+          let _dmg = en.stage === 21
+            ? (en.r <= 25 ? 24 : (en.r <= 110 ? 36 : (en.r <= 260 ? 48 : 60)))
+            : (18 + Math.min(42, (en.stage - player.stage) * 6));
+          if (activeTraits.magcore) _dmg = Math.round(_dmg * 1.1);
+          if (activeTraits.crust) _dmg = Math.round(_dmg * 0.78);
+          player.hp = Math.max(0, player.hp - _dmg);
+          haptic(45);
+          shakeAmt = Math.max(shakeAmt, 9);
+          floats.push({ x: player.x, y: player.y - pr - 6, text: `-${_dmg} HP`, life: 1.0, col: "#f87171" });
+          player.inv = awakened.fortress ? 115 : 70;
+          const pushAng = Math.atan2(player.y - en.y, player.x - en.x);
+          const pushDist = activeTraits.collapse ? Math.max(46, pr * 1.55) : Math.max(90, pr * 3.1);
+          const _wHW = (W / 2) / Math.max(0.008, camZoom) - 20;
+          const _wHH = (H / 2) / Math.max(0.008, camZoom) - 24;
+          player.tx = Math.max(W / 2 - _wHW, Math.min(W / 2 + _wHW, player.x + Math.cos(pushAng) * pushDist));
+          player.ty = Math.max(H / 2 - _wHH + 40, Math.min(H / 2 + _wHH, player.y + Math.sin(pushAng) * pushDist));
+          spawnBurst(player.x, player.y, 18, "#f87171");
+          playHit();
+          if (navigator.vibrate) try { navigator.vibrate([35, 25, 55]); } catch (e) {}
+          updateHud();
+
+          if (player.hp <= 0) {
+            playing = false;
+            document.getElementById("overStage").textContent = `${player.stage + 1 + (player.bhLv || 0)} / 26`;
+            document.getElementById("overEat").textContent = String(eatCount);
+            refreshShopUI();
+            recordTop5(player.stage + 1, eatCount);
+          document.getElementById("overModal").classList.add("show");
+          }
+        }
+      }
+    }
+
+    // 스폰 유지 (1~11단계: 11~19개 / 12~15단계: 22개 / 16~22단계: 최대 30개)
+    const maxEntities = player.stage >= 15 ? 30 : (player.stage >= 11 ? 22 : Math.min(19, Math.round((11 + player.stage) * 0.90)));
+    const spawnProb = player.stage >= 15 ? 0.20 : (player.stage >= 11 ? 0.14 : (player.stage < 4 ? 0.0585 : 0.0945));
+    if (!pausedForPerk && !pausedForModal && entities.length < maxEntities && Math.random() < spawnProb) spawnEntity(false);
+
+    // 각성 스킬 6종 초화려 pr 비례 고유 오라 이펙트! (소행성~중성자별~블랙홀 어디서든 웅장하게!)
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    const au = Math.max(0.45, pr / 22); // 내 행성 반지름 비례 스케일!
+
+    // 1. 사건의 지평선: 황금-보라 회전 이중 강착원반 + 광자 입자 12개
+    if (awakened.horizon) {
+      for (let k = 0; k < 3; k++) {
+        const a0 = tClock * (2.6 - k * 0.4) + k * (Math.PI * 2 / 3);
+        ctx.beginPath();
+        ctx.arc(0, 0, pr * (1.28 + k * 0.24), a0, a0 + 1.55);
+        ctx.strokeStyle = k === 0 ? "rgba(250,204,21,0.92)" : (k === 1 ? "rgba(192,132,252,0.78)" : "rgba(56,189,248,0.55)");
+        ctx.lineWidth = Math.max(2, (3.4 - k * 0.5) * au);
+        ctx.stroke();
+      }
+      for (let k = 0; k < 12; k++) {
+        const pa = -tClock * 1.8 + k * (Math.PI / 6);
+        const pd = pr * (1.35 + (k % 3) * 0.18);
+        ctx.fillStyle = k % 2 === 0 ? "rgba(254,240,138,0.95)" : "rgba(216,180,254,0.88)";
+        ctx.beginPath();
+        ctx.arc(Math.cos(pa) * pd, Math.sin(pa) * pd, Math.max(1.8, 2.5 * au), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2. 초신성 링: 황금-주황 불꽃 이중 코로나 + 회전 플레어 스파이크 8줄
+    if (awakened.superring) {
+      const pulse = Math.sin(tClock * 5.2) * pr * 0.12;
+      const g = ctx.createRadialGradient(0, 0, pr * 0.95, 0, 0, pr * 1.95 + pulse);
+      g.addColorStop(0, "rgba(250,204,21,0.48)");
+      g.addColorStop(0.55, "rgba(251,146,60,0.28)");
+      g.addColorStop(1, "rgba(251,146,60,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr * 1.95 + pulse, 0, Math.PI * 2);
+      ctx.fill();
+      for (let k = 0; k < 8; k++) {
+        const a = -tClock * 1.9 + k * (Math.PI / 4);
+        ctx.beginPath();
+        ctx.arc(0, 0, pr * 1.48 + pulse * 0.5, a, a + 0.48);
+        ctx.strokeStyle = k % 2 === 0 ? "rgba(254,240,138,0.95)" : "rgba(251,146,60,0.9)";
+        ctx.lineWidth = Math.max(2, 3.2 * au);
+        ctx.stroke();
+      }
+    }
+
+    // 3. 빅뱅 진화론: 황금-흰빛 십자 성광 4줄 + 맥동 충격파 링
+    if (awakened.bigbang) {
+      const rayL = pr * (2.15 + Math.sin(tClock * 4.2) * 0.35);
+      ctx.save();
+      ctx.rotate(tClock * 0.72);
+      for (let k = 0; k < 4; k++) {
+        ctx.rotate(Math.PI / 2);
+        const rg = ctx.createLinearGradient(0, 0, rayL, 0);
+        rg.addColorStop(0, "rgba(255,255,255,0.95)");
+        rg.addColorStop(0.45, "rgba(250,204,21,0.75)");
+        rg.addColorStop(1, "rgba(254,240,138,0)");
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.moveTo(pr * 0.7, -3.2 * au);
+        ctx.lineTo(rayL, 0);
+        ctx.lineTo(pr * 0.7, 3.2 * au);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      const bWave = ((tClock * 0.9) % 1);
+      ctx.beginPath();
+      ctx.arc(0, 0, pr * (1.1 + bWave * 1.25), 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(254,240,138,${(1 - bWave) * 0.65})`;
+      ctx.lineWidth = Math.max(1.5, 2.2 * au);
+      ctx.stroke();
+    }
+
+    // 4. 시공 정지: 황금-시안 12눈금 정밀 시계 마법진 + 회전하는 시침/분침
+    if (awakened.timestop) {
+      ctx.save();
+      ctx.rotate(-tClock * 0.65);
+      ctx.beginPath();
+      ctx.arc(0, 0, pr * 1.62, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(250,204,21,0.72)";
+      ctx.lineWidth = Math.max(1.5, 2.2 * au);
+      ctx.stroke();
+      for (let k = 0; k < 12; k++) {
+        const a = k * (Math.PI / 6);
+        const r1 = pr * 1.42, r2 = pr * (k % 3 === 0 ? 1.82 : 1.66);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+        ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+        ctx.strokeStyle = k % 3 === 0 ? "rgba(254,240,138,0.95)" : "rgba(103,232,249,0.72)";
+        ctx.lineWidth = Math.max(1.5, (k % 3 === 0 ? 2.8 : 1.6) * au);
+        ctx.stroke();
+      }
+      // 시침/분침
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.lineWidth = Math.max(1.8, 2.2 * au);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(tClock * 2.2) * pr * 1.38, Math.sin(tClock * 2.2) * pr * 1.38); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(tClock * 0.4) * pr * 0.98, Math.sin(tClock * 0.4) * pr * 0.98); ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. 중력 성채: 황금-보라 회전 육각 에너지 쉴드 돔 + 6개 발광 노드!
+    if (awakened.fortress) {
+      ctx.save();
+      ctx.rotate(tClock * 0.55);
+      const hr = pr * 1.48;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = k * (Math.PI / 3);
+        const x = Math.cos(a) * hr, y = Math.sin(a) * hr;
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = "rgba(250,204,21,0.10)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(253,224,71,0.92)";
+      ctx.lineWidth = Math.max(2, 2.8 * au);
+      ctx.stroke();
+      for (let k = 0; k < 6; k++) {
+        const a = k * (Math.PI / 3);
+        ctx.fillStyle = k % 2 === 0 ? "#fde047" : "#c084fc";
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * hr, Math.sin(a) * hr, Math.max(2.5, 4.2 * au), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 6. 은하 연쇄 폭발: 황금-보라-시안 나선 팔 3줄 + 별빛 꼬리 18개
+    if (awakened.galaxy) {
+      ctx.save();
+      ctx.rotate(tClock * 1.25);
+      for (let arm = 0; arm < 3; arm++) {
+        const baseA = arm * (Math.PI * 2 / 3);
+        for (let s = 1; s <= 6; s++) {
+          const sa = baseA + s * 0.34;
+          const sr = pr * (1.18 + s * 0.22);
+          ctx.beginPath();
+          ctx.arc(Math.cos(sa) * sr, Math.sin(sa) * sr, Math.max(2, (3.2 + (6 - s) * 0.4) * au), 0, Math.PI * 2);
+          ctx.fillStyle = s % 3 === 0 ? "rgba(254,240,138,0.95)" : (s % 3 === 1 ? "rgba(192,132,252,0.90)" : "rgba(125,211,252,0.88)");
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    // 🌀 중력 펄스 파동 링 그리기 (shadowBlur 제거 — 슬로우 완전 해결!)
+    for (const c of comets) {
+      const ca = Math.max(0, c.life * 0.72);
+      ctx.save();
+      ctx.globalAlpha = ca * 0.4;
+      ctx.strokeStyle = awakened.fortress ? "#facc15" : "#0ea5e9";
+      ctx.lineWidth = awakened.fortress ? 8 : 6;
+      ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = ca;
+      ctx.strokeStyle = awakened.fortress ? "#fde047" : "#38bdf8";
+      ctx.lineWidth = awakened.fortress ? 3.5 : 2.2;
+      ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    // 💚 긴급 회복 코어 (체력 40% 이하 위기 때만 · 동시 1개 · +20 HP!)
+    if (!healCore && player.hp > 0 && player.hp <= maxHp * 0.40 && Math.random() < 0.0028) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = (Math.min(W, H) * 0.42) / Math.max(0.02, camZoom);
+      healCore = {
+        x: player.x + Math.cos(ang) * dist,
+        y: player.y + Math.sin(ang) * dist,
+        vx: -Math.cos(ang) * 0.35 * (1 / Math.max(0.02, camZoom) * 0.14 + 0.86),
+        vy: -Math.sin(ang) * 0.35 * (1 / Math.max(0.02, camZoom) * 0.14 + 0.86),
+        life: 900 // 약 15초 동안 유지
+      };
+    }
+    if (healCore) {
+      healCore.x += healCore.vx;
+      healCore.y += healCore.vy;
+      healCore.life -= 1;
+      const _pLv = player.stage + 1;
+      const _hRatio = _pLv <= 7 ? 0.50 : (_pLv <= 15 ? 0.42 : 0.35);
+      const _hMinPx = _pLv <= 7 ? 10 : (_pLv <= 15 ? 13 : 16);
+      const hr = Math.max(pr * _hRatio, _hMinPx / Math.max(0.01, camZoom));
+      const hdist = Math.hypot(healCore.x - player.x, healCore.y - player.y);
+      if (hdist < pr + hr) {
+        player.hp = Math.min(maxHp, player.hp + 20);
+        haptic(22);
+        tone(520, 880, 0.16, "sine", 0.11);
+        floats.push({ x: player.x, y: player.y - pr - 16, text: "❤️ +20 HP", life: 1.2, col: "#fb7185" });
+        burstRings.push({ x: healCore.x, y: healCore.y, r: hr * 0.5, maxR: hr * 2.8, col: "#f43f5e", life: 1 });
+        healCore = null;
+      } else if (healCore.life <= 0) {
+        healCore = null;
+      } else {
+        const pulse = 0.88 + 0.16 * Math.sin(tClock * 6.2);
+        ctx.save();
+        ctx.translate(healCore.x, healCore.y);
+        // 은은한 루비 레드 글로우 링 (shadowBlur 0회)
+        const hg = ctx.createRadialGradient(0, 0, hr * 0.2, 0, 0, hr * 1.95 * pulse);
+        hg.addColorStop(0, "rgba(244,63,94,0.72)");
+        hg.addColorStop(0.55, "rgba(225,29,72,0.28)");
+        hg.addColorStop(1, "rgba(225,29,72,0)");
+        ctx.fillStyle = hg;
+        ctx.beginPath(); ctx.arc(0, 0, hr * 1.95 * pulse, 0, Math.PI * 2); ctx.fill();
+        if (healCoreImg.complete && healCoreImg.naturalWidth > 0) {
+          ctx.rotate(Math.sin(tClock * 2.2) * 0.14);
+          const ds = hr * 2.2 * pulse;
+          ctx.drawImage(healCoreImg, -ds / 2, -ds / 2, ds, ds);
+        } else {
+          ctx.beginPath(); ctx.arc(0, 0, hr * 0.82, 0, Math.PI * 2);
+          ctx.fillStyle = "#10b981"; ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 💎 박치기/파괴 시 튀어나온 흡수 가능 파편(shards) 업데이트 & 그리기
+    for (let si = shards.length - 1; si >= 0; si--) {
+      const sh = shards[si];
+      if (!pausedForPerk && !pausedForModal) {
+        sh.life -= 1;
+        sh.x += sh.vx; sh.y += sh.vy;
+        sh.vx *= 0.94; sh.vy *= 0.94;
+        const sdx = player.x - sh.x, sdy = player.y - sh.y;
+        const sd = Math.hypot(sdx, sdy) || 1;
+        const shRange = (activeTraits.gravnet ? 185 : 120) * (activeTraits.magcore ? 1.3 : 1) + pr;
+        if (sd < shRange) {
+          const spull = (1 - sd / shRange) * 0.72;
+          sh.vx += (sdx / sd) * spull;
+          sh.vy += (sdy / sd) * spull;
+        }
+        if (sd < pr + sh.r + 3) {
+          let sxp = sh.xp;
+          if (activeTraits.collapse) sxp = Math.ceil(sxp * 1.2);
+          player.xp += sxp;
+          eatCount += 1;
+          // 먹은 부스러기 일부는 내 주위 공전 조각으로 붙었다가 한 번 더 융합 흡수됨!
+          if (ambientRocks.length < 12) {
+            ambientRocks.push({
+              ang: Math.atan2(sh.y - player.y, sh.x - player.x),
+              dist: 14 + Math.random() * 16,
+              r: Math.max(2.0, Math.min(4.2, sh.r * 0.85)),
+              spd: 0.024 + Math.random() * 0.022,
+              col: sh.col,
+              orbitLife: 240 + Math.random() * 120
+            });
+          }
+          playEat(Math.max(0, player.stage - 2));
+          floats.push({ x: sh.x, y: sh.y - 4, text: `+${sxp} EXP`, life: 0.55, col: "#fde68a" });
+          shards.splice(si, 1);
+          updateHud();
+          if (checkLevelUp(pr)) break;
+          continue;
+        }
+        if (sh.life <= 0) { shards.splice(si, 1); continue; }
+      }
+      ctx.save();
+      ctx.translate(sh.x, sh.y);
+      ctx.rotate(sh.ang + tClock * 2.5);
+      ctx.globalAlpha = Math.min(1, sh.life / 80);
+      const visShR = Math.max(sh.r, 3.0 / Math.max(0.02, camZoom));
+      ctx.fillStyle = sh.col;
+      ctx.fillRect(-visShR * 0.7, -visShR * 0.7, visShR * 1.4, visShR * 1.4);
+      ctx.restore();
+    }
+
+
+    // 플레이어 그리기 (무적 깜빡임)
+    if (player.inv === 0 || Math.floor(player.inv / 5) % 2 === 0) {
+      drawBody(player.x, player.y, pr, player.stage, tClock * 0.6, true);
+    }
+
+    // 월드 좌표 안에서 폭발 링 · 파편 · 플로팅 텍스트 렌더링 (줌아웃돼도 정확한 위치!)
+    const invZoom = 1 / Math.max(0.01, camZoom);
+    for (let bi = burstRings.length - 1; bi >= 0; bi--) {
+      const br = burstRings[bi];
+      if (!pausedForPerk && !pausedForModal) {
+        br.r += (br.maxR - br.r) * 0.16;
+        br.life -= br.fill ? 0.075 : 0.045;
+      }
+      if (br.life <= 0) { burstRings.splice(bi, 1); continue; }
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, br.life);
+      ctx.beginPath();
+      ctx.arc(br.x, br.y, br.r, 0, Math.PI * 2);
+      if (br.fill) {
+        ctx.fillStyle = br.col;
+        ctx.globalAlpha = Math.max(0, br.life * 0.62);
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = br.col;
+        ctx.lineWidth = Math.max(1.5, 3.2 * br.life * invZoom);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      if (!pausedForPerk && !pausedForModal) {
+        p.x += p.vx; p.y += p.vy; p.vx *= 0.95; p.vy *= 0.95; p.life -= 0.026;
+      }
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.col;
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(p.r, 1.4 * invZoom), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 플로팅 텍스트 (상한 캡 28개 · 천천히 오래 읽히도록 2.2배 유지)
+    if (floats.length > 28) floats.splice(0, floats.length - 28);
+    const fSize = Math.round(14 * invZoom);
+    ctx.save();
+    ctx.font = `800 ${fSize}px Pretendard, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.lineWidth = Math.max(2, 3 * invZoom);
+    ctx.strokeStyle = "rgba(2, 6, 23, 0.85)";
+    for (let i = floats.length - 1; i >= 0; i--) {
+      const f = floats[i];
+      if (!pausedForPerk && !pausedForModal) {
+        f.y -= 0.62 * invZoom; f.life -= 0.011;
+      }
+      if (f.life <= 0) { floats.splice(i, 1); continue; }
+      ctx.globalAlpha = Math.min(1, f.life * 2.2);
+      ctx.strokeText(f.text, f.x, f.y);
+      ctx.fillStyle = f.col;
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+
+    ctx.restore();
+  } else {
+    // 시작 화면 장식용 행성
+    drawBody(W / 2, H * 0.44, 48, 11, tClock * 0.3, false);
+  }
+
+  requestAnimationFrame(step);
+}
+
+// ── 광고(AdMob) 상태 — Android 네이티브에서만 실제 광고 호출, 웹/원스토어 H5는 기존 동작 유지 ──
+let adBusy = false;
+let retryAdCount = Number(localStorage.getItem("sg2_retry_count") || 0);
+function adsNativeAds() { return !!(window.GameAds && window.GameAds.isNative()); }
+function showAdToast(text) {
+  const node = document.getElementById("adToast");
+  if (!node) return;
+  node.textContent = text;
+  node.style.display = "block";
+  clearTimeout(showAdToast._t);
+  showAdToast._t = setTimeout(() => { node.style.display = "none"; }, 2400);
+}
+function adFailToast() {
+  showAdToast(appLang === "ko" ? "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요." : "Couldn't load the ad. Please try again.");
+}
+
+// 버튼들
+document.getElementById("startBtn").addEventListener("click", startGame);
+document.getElementById("retryBtn").addEventListener("click", () => {
+  // Android 네이티브 AdMob: 3번째 '다시 도전'마다 전면 광고를 먼저 보여주고 시작
+  // (웹/원스토어 H5는 기존처럼 즉시 startGame)
+  if (adsNativeAds() && !noAds) {
+    retryAdCount += 1;
+    try { localStorage.setItem("sg2_retry_count", String(retryAdCount)); } catch (_) {}
+    if (retryAdCount % 3 === 0 && !adBusy) {
+      adBusy = true;
+      window.GameAds.showInterstitial().then(() => { adBusy = false; startGame(); });
+      return;
+    }
+  }
+  startGame();
+});
+document.getElementById("winRestartBtn").addEventListener("click", startGame);
+document.getElementById("keepBlackholeBtn").addEventListener("click", () => {
+  document.getElementById("winModal").classList.remove("show");
+  if (window._finalePerkPending) {
+    window._finalePerkPending = false;
+    window._bhPerkShown = true;
+    openPerkChoice();
+    return;
+  }
+  if (!window._bhPerkShown) {
+    window._bhPerkShown = true;
+    openPerkChoice();
+  }
+});
+const sfxBtn = document.getElementById("sfxBtn");
+sfxBtn.textContent = sfxOn ? "🔊" : "🔇";
+sfxBtn.addEventListener("click", () => {
+  sfxOn = !sfxOn;
+  localStorage.setItem("sg2_sfx", sfxOn ? "on" : "off");
+  sfxBtn.textContent = sfxOn ? "🔊" : "🔇";
+});
+
+step();
+
+// 상점 · 광고 · 부활 시스템
+let noAds = localStorage.getItem("sg2_noads") === "1";
+let reviveTickets = Number(localStorage.getItem("sg2_revives") || 0);
+
+function refreshShopUI() {
+  const adBannerEl = document.getElementById("adBanner");
+  if (adsNativeAds()) {
+    // 네이티브 AdMob 배너가 하단 50px 영역을 덮으므로 HTML 플레이스홀더 문구는 숨긴다
+    adBannerEl.classList.add("native-ads-hidden");
+    adBannerEl.classList.remove("hidden");
+    window.GameAds.setBannerVisible(!noAds);
+  } else {
+    adBannerEl.classList.remove("native-ads-hidden");
+    adBannerEl.classList.toggle("hidden", noAds);
+  }
+  document.getElementById("shopReviveCount").textContent = String(reviveTickets);
+  document.getElementById("shopNoAdsStatus").textContent = noAds ? "적용됨 ✓" : "미적용";
+  const buyNoAds = document.getElementById("buyNoAdsBtn");
+  buyNoAds.textContent = noAds ? "보유 중" : "₩2,900";
+  buyNoAds.disabled = noAds;
+  const rtBtn = document.getElementById("reviveTicketBtn");
+  if (reviveTickets > 0) {
+    rtBtn.style.display = "block";
+    rtBtn.textContent = `🎫 부활권 사용하여 부활 (${reviveTickets}장)`;
+  } else {
+    rtBtn.style.display = "none";
+  }
+}
+
+document.getElementById("openShopBtn").addEventListener("click", () => {
+  pausedForModal = true;
+  refreshShopUI();
+  document.getElementById("shopModal").classList.add("show");
+});
+document.getElementById("closeShopBtn").addEventListener("click", () => {
+  document.getElementById("shopModal").classList.remove("show");
+  pausedForModal = document.getElementById("codexModal").classList.contains("show");
+});
+
+// BGM 토글 & 백그라운드 자동 정지
+const bgmBtnEl = document.getElementById("bgmBtn");
+if (bgmBtnEl) {
+  bgmBtnEl.textContent = bgmOn ? "🎵" : "🔕";
+  bgmBtnEl.addEventListener("click", () => {
+    bgmOn = !bgmOn;
+    localStorage.setItem("sg2_bgm", bgmOn ? "on" : "off");
+    syncBgm();
+  });
+}
+function openAutoPauseOnBackground() {
+  if (!playing) return;
+  const anyOtherOpen = ["perkModal", "traitModal", "overModal", "winModal", "codexModal", "shopModal", "mySkillsModal", "settingsModal"]
+    .some(mid => document.getElementById(mid)?.classList.contains("show"));
+  if (anyOtherOpen) return;
+  resetArmed = false;
+  resetExitBtnUI();
+  const eb = document.getElementById("optExitBtn");
+  if (eb) eb.style.display = "block";
+  pausedForModal = true;
+  applyLangUI();
+  syncOptBgmUI();
+  document.getElementById("settingsModal")?.classList.add("show");
+}
+document.addEventListener("visibilitychange", () => {
+  appInBackground = document.hidden;
+  if (document.hidden) { openAutoPauseOnBackground(); pauseAllAudio(); }
+  else syncBgm();
+});
+window.addEventListener("pagehide", () => { appInBackground = true; openAutoPauseOnBackground(); pauseAllAudio(); });
+window.addEventListener("pageshow", () => { appInBackground = document.hidden; syncBgm(); });
+if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+  window.Capacitor.Plugins.App.addListener("appStateChange", ({ isActive }) => {
+    appInBackground = !isActive;
+    if (isActive) syncBgm();
+    else { openAutoPauseOnBackground(); pauseAllAudio(); }
+  });
+}
+[bgmLobbyEl, bgmEl].forEach(el => {
+  if (!el) return;
+  el.addEventListener("ended", () => {
+    if (bgmOn && !document.hidden && !appInBackground) {
+      el.currentTime = 0;
+      el.play().catch(() => {});
+    }
+  });
+});
+["touchstart", "pointerdown", "click"].forEach(ev => {
+  document.addEventListener(ev, () => {
+    appInBackground = document.hidden;
+    if (bgmOn && !document.hidden) {
+      const cur = currentBgmMode === "lobby" ? bgmLobbyEl : bgmEl;
+      if (cur && cur.paused) syncBgm();
+    }
+  }, { passive: true });
+});
+
+// 언어 전환 (KO / EN)
+const langBtnEl = document.getElementById("langBtn");
+// 클리어 모달 텍스트: "bh" = Lv.22 블랙홀 진화 / "finale" = Lv.26 만렙 우주 정복 진 엔딩
+function applyWinModalText() {
+  const isKo = appLang === "ko";
+  const fin = winModalMode === "finale";
+  const winH = document.querySelector("#winModal h2");
+  if (winH) winH.textContent = fin
+    ? (isKo ? "🌌 우주 정복 완료! — 진 엔딩" : "🌌 COSMOS CONQUERED — True Ending")
+    : (isKo ? "🕳️ 블랙홀 진화 완료!" : "🕳️ Black Hole Reached!");
+  const winP = document.querySelector("#winModal p");
+  if (winP) winP.innerHTML = fin
+    ? (isKo
+      ? "마침내 <b>Lv.26 만렙</b>에 도달했어요!<br/>모든 천체를 삼킨 <b>블랙홀</b>이 우주의 정점에 섰어요.<br/>이제 <b>안드로메다 은하</b>마저 포식할 수 있어요."
+      : "You reached <b>Lv.26 MAX</b>!<br/>Your <b>Black Hole</b> stands at the pinnacle of the cosmos.<br/>Even the <b>Andromeda Galaxy</b> is yours to devour.")
+    : (isKo
+      ? "드디어 빛조차 삼키는 <b>블랙홀</b>이 됐어요!<br/>이제 주변의 모든 별을 중력으로 빨아들여요."
+      : "You evolved into a <b>Black Hole</b>!<br/>Devour every star in the cosmos.");
+  const kb = document.getElementById("keepBlackholeBtn");
+  if (kb) kb.textContent = fin
+    ? (isKo ? "🌌 계속 탐험하기 (무한 모드)" : "🌌 Keep Exploring (Endless)")
+    : (isKo ? "계속 삼키기" : "Keep Devouring");
+  const wrb = document.getElementById("winRestartBtn");
+  if (wrb) wrb.textContent = isKo ? "처음부터 다시" : "Play Again";
+  const wel = document.getElementById("winEatLbl"); if (wel) wel.textContent = isKo ? "총 흡수" : "Absorbed";
+  const wtl = document.getElementById("winTimeLbl"); if (wtl) wtl.textContent = isKo ? "플레이 시간" : "Play Time";
+}
+function applyLangUI() {
+  const isKo = appLang === "ko";
+  if (langBtnEl) langBtnEl.textContent = isKo ? "EN" : "한";
+  document.getElementById("openShopBtn").textContent = isKo ? "🛒 상점" : "🛒 Shop";
+  document.getElementById("openCodexBtn").textContent = isKo ? "📖 도감" : "📖 Codex";
+  document.getElementById("codexTitle").textContent = isKo ? "📖 우주 도감" : "📖 Cosmic Codex";
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  const setH = (id, v) => { const el = document.getElementById(id); if (el) el.innerHTML = v; };
+  set("lblBest", isKo ? "최고" : "Best");
+  set("lblEat", isKo ? "흡수" : "Ate");
+  set("lobbyTitle", isKo ? "행성 키우기" : "STAR GROW");
+  setH("lobbyDesc", isKo
+    ? "작은 소행성에서 시작해 <b>블랙홀</b>까지!<br/>30종 스킬 조합으로 우주를 삼켜 보세요."
+    : "Start as an asteroid, grow into a <b>Black Hole</b>!<br/>Combine 30 skills and devour the cosmos.");
+  set("startBtn", isKo ? "🚀 우주 출발하기" : "🚀 Launch");
+  set("lobbyCodexBtn", isKo ? "📖 도감" : "📖 Codex");
+  set("lobbyShopBtn", isKo ? "🛒 상점" : "🛒 Shop");
+  set("lobbyTip", isKo ? "드래그 이동 · 작은 별 흡수 · 큰 별 회피" : "Drag to move · Absorb smaller · Dodge bigger");
+  set("optTitle", isKo ? "⚙️ 옵션" : "⚙️ Options");
+  set("optLangLbl", isKo ? "🌐 언어" : "🌐 Language");
+  set("optLangBtn", isKo ? "한국어" : "English");
+  set("optBgmLbl", isKo ? "🎵 배경음악" : "🎵 Music");
+  set("optSfxLbl", isKo ? "🔊 효과음" : "🔊 SFX");
+  set("optVibLbl", isKo ? "📳 진동" : "📳 Vibration");
+  set("optResetLbl", isKo ? "🗑️ 최고 기록" : "🗑️ Best Record");
+  set("optResetBtn", isKo ? "초기화" : "Reset");
+  set("closeOptBtn", isKo ? "닫기" : "Close");
+  // 스플래시 / 도감 / 상점 / 클리어 / 게임오버 일괄 번역
+  const sh = document.querySelector(".splash-hint"); if (sh) sh.textContent = isKo ? "터치하면 바로 시작" : "Tap to start";
+  const st = document.querySelector(".splash-title"); if (st) st.textContent = isKo ? "행성 키우기" : "STAR GROW";
+  const codexTabsMap = { bodies: ["천체 23", "Bodies 23"], skills: ["스킬 12", "Skills 12"], evolved: ["진화 12", "Evolved 12"], recipes: ["각성·특성", "Awaken"], top5: ["TOP 5", "TOP 5"] };
+  document.querySelectorAll("[data-ctab]").forEach(btn => {
+    const pair = codexTabsMap[btn.dataset.ctab];
+    if (pair) btn.textContent = isKo ? pair[0] : pair[1];
+  });
+  set("closeCodexBtn", isKo ? "닫기" : "Close");
+  set("closeShopBtn", isKo ? "닫기" : "Close");
+  const shopH = document.querySelector("#shopModal h2"); if (shopH) shopH.textContent = isKo ? "🛒 상점" : "🛒 Shop";
+  applyWinModalText();
+  const ovH = document.querySelector("#overModal h2"); if (ovH) ovH.textContent = isKo ? "💥 충돌!" : "💥 Destroyed!";
+  const ovP = document.querySelector("#overModal p"); if (ovP) ovP.innerHTML = isKo
+    ? "너무 큰 천체와 부딪혀 흩어졌어요.<br/>나보다 작은 것부터 차근차근 흡수해 봐요!"
+    : "Shattered by a massive celestial body.<br/>Absorb smaller bodies to grow stronger!";
+  set("ovStageLbl", isKo ? "도달 단계" : "Stage");
+  set("ovEatLbl", isKo ? "흡수 수" : "Absorbed");
+  set("retryBtn", isKo ? "다시 도전" : "Try Again");
+  set("reviveAdBtn", isKo ? "▶ 광고 보고 부활 (체력 100% · 무적 3초)" : "▶ Watch Ad to Revive (100% HP · 3s Inv)");
+  const rtEl = document.getElementById("reviveTicketBtn");
+  if (rtEl) rtEl.textContent = isKo ? `🎫 부활권 사용하여 부활 (${reviveTickets}장)` : `🎫 Use Revive Ticket (${reviveTickets})`;
+  set("adReviveTicketBtn", isKo ? "광고 보기" : "Watch Ad");
+  const closeMy = document.getElementById("closeMySkillsBtn"); if (closeMy) closeMy.textContent = isKo ? "계속하기" : "Resume";
+  const myH = document.querySelector("#mySkillsModal h2"); if (myH) myH.textContent = isKo ? "✨ 보유 스킬" : "✨ My Skills";
+  const tipEl = document.getElementById("tip"); if (tipEl) tipEl.innerHTML = isKo
+    ? "드래그해서 나보다 <b>작거나 같은 크기</b>를 먹어 보세요!"
+    : "Drag to absorb bodies <b>smaller or equal</b> to you!";
+  document.querySelectorAll("#shopModal .shop-item-title").forEach(el => {
+    const t = el.textContent;
+    if (t.includes("광고 제거") || t.includes("Remove Ads")) el.textContent = isKo ? "🚫 광고 제거" : "🚫 Remove Ads";
+    if (t.includes("부활권") || t.includes("Revive Ticket")) el.textContent = isKo ? "▶ 무료 부활권 +1장" : "▶ Free Revive Ticket +1";
+  });
+  document.querySelectorAll("#shopModal .shop-item-sub").forEach(el => {
+    const t = el.textContent;
+    if (t.includes("배너") || t.includes("banner")) el.textContent = isKo ? "하단 배너 및 전면 광고 영구 제거" : "Remove banner & interstitial ads forever";
+    if (t.includes("보상형") || t.includes("rewarded")) el.textContent = isKo ? "보상형 광고 시청 후 즉시 지급" : "Watch a rewarded ad to claim instantly";
+  });
+}
+function syncOptBgmUI() {
+  const b = document.getElementById("optBgmBtn");
+  if (b) { b.textContent = bgmOn ? "ON" : "OFF"; b.classList.toggle("off", !bgmOn); }
+  const s = document.getElementById("optSfxBtn");
+  if (s) { s.textContent = sfxOn ? "ON" : "OFF"; s.classList.toggle("off", !sfxOn); }
+  const v = document.getElementById("optVibBtn");
+  if (v) { v.textContent = vibOn ? "ON" : "OFF"; v.classList.toggle("off", !vibOn); }
+}
+let resetArmed = false;
+let exitArmed = false;
+let exitArmTimer = null;
+function resetExitBtnUI() {
+  exitArmed = false;
+  if (exitArmTimer) { clearTimeout(exitArmTimer); exitArmTimer = null; }
+  const eb = document.getElementById("optExitBtn");
+  if (!eb) return;
+  eb.textContent = appLang === "ko" ? "🏠 로비로 나가기" : "🏠 Exit to Lobby";
+  eb.style.background = "";
+}
+function returnToLobby() {
+  playing = false;
+  pausedForModal = false;
+  pausedForPerk = false;
+  winShown = false;
+  finaleShown = false;
+  winModalMode = "bh";
+  window._finalePerkPending = false;
+  traitQueue = [];
+  ["settingsModal", "perkModal", "traitModal", "overModal", "winModal", "mySkillsModal", "codexModal", "shopModal"].forEach(mid => {
+    document.getElementById(mid)?.classList.remove("show");
+  });
+  document.getElementById("startBestStage").textContent = `${bestStage} / 26`;
+  document.getElementById("startBestEat").textContent = String(bestEat);
+  document.getElementById("startModal")?.classList.add("show");
+  resetExitBtnUI();
+  switchBgm("lobby");
+}
+document.getElementById("lobbyOptBtn")?.addEventListener("click", () => {
+  resetArmed = false;
+  resetExitBtnUI();
+  const eb = document.getElementById("optExitBtn");
+  if (eb) eb.style.display = "none";
+  pausedForModal = true;
+  applyLangUI();
+  syncOptBgmUI();
+  document.getElementById("settingsModal").classList.add("show");
+});
+document.getElementById("inGameOptBtn")?.addEventListener("click", () => {
+  resetArmed = false;
+  resetExitBtnUI();
+  const eb = document.getElementById("optExitBtn");
+  if (eb) eb.style.display = playing ? "block" : "none";
+  pausedForModal = true;
+  applyLangUI();
+  syncOptBgmUI();
+  document.getElementById("settingsModal").classList.add("show");
+});
+document.getElementById("optExitBtn")?.addEventListener("click", () => {
+  const eb = document.getElementById("optExitBtn");
+  if (!exitArmed) {
+    exitArmed = true;
+    if (eb) {
+      eb.textContent = appLang === "ko" ? "한 번 더 누르면 로비로 이동" : "Tap again to exit";
+      eb.style.background = "rgba(239,68,68,0.22)";
+    }
+    exitArmTimer = setTimeout(() => resetExitBtnUI(), 3000);
+    return;
+  }
+  returnToLobby();
+});
+document.getElementById("closeOptBtn")?.addEventListener("click", () => {
+  resetExitBtnUI();
+  document.getElementById("settingsModal").classList.remove("show");
+  pausedForModal = false;
+});
+document.getElementById("optLangBtn")?.addEventListener("click", () => {
+  appLang = appLang === "ko" ? "en" : "ko";
+  localStorage.setItem("sg2_lang", appLang);
+  applyLangUI();
+});
+document.getElementById("optBgmBtn")?.addEventListener("click", () => {
+  bgmOn = !bgmOn;
+  localStorage.setItem("sg2_bgm", bgmOn ? "on" : "off");
+  syncBgm(); // HUD 음악 버튼 아이콘도 syncBgm에서 🎵/🔕 로 통일
+  syncOptBgmUI();
+});
+document.getElementById("optSfxBtn")?.addEventListener("click", () => {
+  sfxOn = !sfxOn;
+  localStorage.setItem("sg2_sfx", sfxOn ? "on" : "off");
+  if (sfxBtn) sfxBtn.textContent = sfxOn ? "🔊" : "🔇";
+  if (sfxOn) tone(520, 740, 0.09, "sine", 0.09);
+  syncOptBgmUI();
+});
+document.getElementById("optVibBtn")?.addEventListener("click", () => {
+  vibOn = !vibOn;
+  localStorage.setItem("sg2_vib", vibOn ? "on" : "off");
+  if (vibOn) haptic(25);
+  syncOptBgmUI();
+});
+document.getElementById("optResetBtn")?.addEventListener("click", () => {
+  const btn = document.getElementById("optResetBtn");
+  if (!resetArmed) {
+    resetArmed = true;
+    btn.textContent = appLang === "ko" ? "한번 더!" : "Confirm?";
+    setTimeout(() => { resetArmed = false; applyLangUI(); }, 2500);
+    return;
+  }
+  resetArmed = false;
+  localStorage.removeItem("sg2_best_stage");
+  localStorage.removeItem("sg2_best_eat");
+  localStorage.removeItem("sg2_top5");
+  top5 = [];
+  bestStage = 0; bestEat = 0;
+  document.getElementById("startBestStage").textContent = "1 / 26";
+  document.getElementById("startBestEat").textContent = "0";
+  btn.textContent = appLang === "ko" ? "완료!" : "Done!";
+  setTimeout(() => applyLangUI(), 1200);
+});
+if (langBtnEl) {
+  langBtnEl.addEventListener("click", () => {
+    appLang = appLang === "ko" ? "en" : "ko";
+    localStorage.setItem("sg2_lang", appLang);
+    applyLangUI();
+  });
+}
+applyLangUI();
+
+// 도감 / 각성 조합표 / TOP 5 모달
+let currentCodexTab = "bodies";
+function renderCodex(tab) {
+  currentCodexTab = tab || currentCodexTab;
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.ctab === currentCodexTab));
+  const box = document.getElementById("codexBody");
+  if (currentCodexTab === "bodies") {
+    box.innerHTML = `<div class="codex-grid">` + STAGES.map((st, idx) => {
+      const unlocked = idx === 22 ? (bestStage >= 22 || galaxySlain) : (idx + 1) <= bestStage;
+      const isKoC = appLang === "ko";
+      const giantOrb = (idx === 16 || idx === 17 || idx === 18)
+        ? (idx === 16
+          ? `<div style="width:44px;height:44px;border-radius:50%;margin:0 auto 5px;background:radial-gradient(circle,#fff 8%,#38bdf8 55%,#0284c7 100%);box-shadow:0 0 18px rgba(56,189,248,0.95);"></div>`
+          : idx === 17
+            ? `<div style="width:44px;height:44px;border-radius:50%;margin:0 auto 5px;background:radial-gradient(circle,#fff 8%,#facc15 55%,#ca8a04 100%);box-shadow:0 0 18px rgba(250,204,21,0.95);"></div>`
+            : `<div style="width:44px;height:44px;border-radius:50%;margin:0 auto 5px;background:radial-gradient(circle,#fff 8%,#f87171 55%,#dc2626 100%);box-shadow:0 0 18px rgba(248,113,113,0.95);"></div>`)
+        : "";
+      const thumb = idx === 22
+        ? `<img src="planets/s22.png" alt="${st.name}" style="width:52px;height:52px;object-fit:contain;display:block;margin:-4px auto 2px;${unlocked ? "" : "filter:brightness(0.18) contrast(1.2);"}">`
+        : idx === 21
+        ? `<div style="width:44px;height:44px;border-radius:50%;background:#02040a;margin:0 auto 5px;box-shadow:0 0 10px rgba(0,0,0,0.9);"></div>`
+        : (giantOrb && unlocked
+          ? giantOrb
+          : `<img src="planets/s${idx}.png" alt="${st.name}" style="width:44px;height:44px;${idx === 10 ? "object-fit:contain;" : "border-radius:50%;object-fit:cover;"}display:block;margin:0 auto 5px;${unlocked ? "" : "filter:brightness(0.18) contrast(1.2);"}">`);
+      return `<div class="codex-card ${unlocked ? "unlocked" : ""}" style="text-align:center;">
+        ${thumb}
+        <div style="font-weight:800;color:${unlocked ? "#f8fafc" : "#64748b"};">${idx + 1}. ${unlocked ? st.name : "???"}</div>
+        <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${idx === 21
+          ? (isKoC ? "MAX · 블랙홀" : "MAX · Black Hole")
+          : (idx === 22
+            ? (isKoC ? (galaxySlain ? "포식 완료 · Lv.26" : "최종 위험요소 · Lv.22+") : (galaxySlain ? "Devoured · Lv.26" : "Final Threat · Lv.22+"))
+            : `필요 EXP ${st.xp}`)}</div>
+      </div>`;
+    }).join("") + `</div>`;
+  } else if (currentCodexTab === "skills") {
+    const renderGroup = (cat, title, color) => {
+      const list = PERK_POOL.filter(p => p.cat === cat);
+      return `<div style="font-size:12px;font-weight:800;color:${color};margin:8px 0 6px;">${title}</div>` +
+        list.map(p => {
+          const lv = perks[p.id] || 0;
+          const badge = lv >= 3 ? `<span style="color:#c084fc;font-size:10px;">★진화</span>` : (lv > 0 ? `<span style="color:#4ade80;font-size:10px;">Lv.${lv}</span>` : "");
+          return `<div class="codex-card ${lv > 0 ? "unlocked" : ""}">
+            <div style="font-weight:800;color:#f8fafc;">${p.ico} ${p.name} ${badge}</div>
+            <div style="font-size:10.5px;color:#cbd5e1;margin-top:2px;">${p.desc}</div>
+            <div style="font-size:10px;color:#d8b4fe;margin-top:2px;">→ ${p.evIco} ${p.evName}: ${p.evDesc}</div>
+          </div>`;
+        }).join("");
+    };
+    box.innerHTML = renderGroup("active", "⚔️ 무기 스킬 6종 (슬롯 최대 4)", "#fda4af") +
+      renderGroup("passive", "🛡️ 지원 스킬 6종 (슬롯 최대 4)", "#7dd3fc");
+  } else if (currentCodexTab === "evolved") {
+    box.innerHTML = `<div style="font-size:12px;font-weight:800;color:#c084fc;margin:6px 0 8px;">★ 진화 스킬 12종 (2중첩 후 Lv.3 달성)</div>` +
+      PERK_POOL.map(p => {
+        const done = (perks[p.id] || 0) >= 3;
+        return `<div class="codex-card ${done ? "unlocked" : ""}" style="border-color:rgba(192,132,252,0.45);background:rgba(88,28,135,0.2);">
+          <div style="font-weight:800;color:#d8b4fe;">${p.evIco} ${p.evName} ${done ? `<span style="color:#4ade80;font-size:10px;">달성!</span>` : ""}</div>
+          <div style="font-size:10px;color:#94a3b8;margin-top:2px;">기반: ${p.ico} ${p.name} (${p.cat === "active" ? "무기" : "지원"})</div>
+          <div style="font-size:10.5px;color:#e2e8f0;margin-top:2px;">${p.evDesc}</div>
+        </div>`;
+      }).join("");
+  } else if (currentCodexTab === "recipes") {
+    const isKo = appLang === "ko";
+    box.innerHTML = AWAKEN_RECIPES.map(r => {
+      const unlocked = unlockedAwake.has(r.id) || !!awakened[r.id];
+      if (!unlocked) {
+        return `<div class="codex-card" style="border-color:rgba(100,116,139,0.4);background:rgba(15,23,42,0.65);opacity:0.82;">
+          <div style="font-weight:800;color:#64748b;">👑 ???</div>
+          <div style="font-size:10.5px;color:#64748b;margin-top:2px;">${isKo ? "조합: ??? + ???" : "Combo: ??? + ???"}</div>
+          <div style="font-size:10.5px;color:#475569;margin-top:2px;">${isKo ? "게임 중 각성하면 해금돼요." : "Unlock by awakening in game."}</div>
+        </div>`;
+      }
+      const p1 = PERK_POOL.find(p => p.id === r.req[0]);
+      const p2 = PERK_POOL.find(p => p.id === r.req[1]);
+      return `<div class="codex-card awake-card">
+        <div style="font-weight:800;color:#fde047;">${r.name}</div>
+        <div style="font-size:10.5px;color:#e9d5ff;margin-top:2px;">${isKo ? "조합" : "Combo"}: ${p1.evIco} ${p1.evName} + ${p2.evIco} ${p2.evName}</div>
+        <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;white-space:pre-line;">${r.desc}</div>
+      </div>`;
+    }).join("") +
+    `<div style="font-size:12px;font-weight:800;color:#7dd3fc;margin:12px 0 6px;">🧬 마일스톤 특성 9종 (5 · 10 · 15단계)</div>` +
+    Object.entries(TRAIT_TIERS).map(([lv, tier]) =>
+      `<div style="font-size:10.5px;color:#bae6fd;margin:6px 0 4px;font-weight:700;">${lv}단계 · ${tier.title}</div>` +
+      tier.options.map(o => `<div class="codex-card ${activeTraits[o.id] ? "unlocked" : ""}">
+        <div style="font-weight:800;color:#f8fafc;">${o.ico} ${o.name} ${activeTraits[o.id] ? "<span style='color:#4ade80;font-size:10px;'>적용 중</span>" : ""}</div>
+        <div style="font-size:10.5px;color:#86efac;margin-top:2px;">+ ${o.pos}</div>
+        ${o.neg ? `<div style="font-size:10.5px;color:#fca5a5;">- ${o.neg}</div>` : ""}
+      </div>`).join("")
+    ).join("");
+  } else {
+    if (!top5.length) {
+      box.innerHTML = `<div class="codex-card" style="text-align:center;color:#94a3b8;">아직 기록이 없어요. 첫 도전을 시작해 보세요!</div>`;
+    } else {
+      box.innerHTML = top5.map((t, i) => `<div class="codex-card unlocked" style="display:flex;justify-content:space-between;align-items:center;">
+        <div><b style="color:#fde047;">#${i + 1}</b> ${t.stage}단계 · ${t.name}</div>
+        <div style="font-size:10.5px;color:#bae6fd;">흡수 ${t.eats}</div>
+      </div>`).join("");
+    }
+  }
+}
+function openMySkillsModal() {
+  pausedForModal = true;
+  const body = document.getElementById("mySkillsBody");
+  const secs = [];
+  const awks = AWAKEN_RECIPES.filter(r => awakened[r.id]);
+  if (awks.length) {
+    secs.push(`<div style="font-size:11.5px;font-weight:800;color:#fde047;margin:4px 0;">👑 각성 (${awks.length})</div>` +
+      awks.map(r => `<div class="codex-card awake-card">
+        <div style="font-weight:800;color:#fde047;">${r.name}</div>
+        <div style="font-size:10.5px;color:#cbd5e1;margin-top:2px;white-space:pre-line;">${r.desc}</div>
+      </div>`).join(""));
+  }
+  const trs = ALL_TRAITS.filter(t => activeTraits[t.id]);
+  if (trs.length) {
+    secs.push(`<div style="font-size:11.5px;font-weight:800;color:#7dd3fc;margin:8px 0 4px;">🧬 특성 (${trs.length})</div>` +
+      trs.map(t => `<div class="codex-card unlocked">
+        <div style="font-weight:800;color:#f8fafc;">${t.ico} ${t.name}</div>
+        <div style="font-size:10.5px;color:#86efac;margin-top:2px;">+ ${t.pos}</div>
+        ${t.neg ? `<div style="font-size:10.5px;color:#fca5a5;">- ${t.neg}</div>` : ""}
+      </div>`).join(""));
+  }
+  const renderOwn = (cat, label, color) => {
+    const list = PERK_POOL.filter(p => p.cat === cat && (perks[p.id] || 0) > 0);
+    if (!list.length) return;
+    secs.push(`<div style="font-size:11.5px;font-weight:800;color:${color};margin:8px 0 4px;">${label} (${list.length}/4)</div>` +
+      list.map(p => {
+        const lv = perks[p.id];
+        const isEvo = lv >= 3;
+        const rec = AWAKEN_RECIPES.find(r => r.req.includes(p.id));
+        let mateTxt = "";
+        if (rec) {
+          const mid = rec.req.find(x => x !== p.id);
+          const mate = PERK_POOL.find(x => x.id === mid);
+          const mlv = perks[mid] || 0;
+          mateTxt = `<div style="font-size:10px;color:#e879f9;margin-top:2px;">짝꿍: ${mate ? mate.ico + " " + mate.name : mid} (${mlv >= 3 ? "★완료" : "Lv." + mlv}) → ${rec.name}</div>`;
+        }
+        return `<div class="codex-card unlocked">
+          <div style="font-weight:800;color:${isEvo ? "#fde68a" : "#f8fafc"};">${isEvo ? p.evIco + " " + p.evName + " ★진화" : p.ico + " " + p.name + " Lv." + lv}</div>
+          <div style="font-size:10.5px;color:#cbd5e1;margin-top:2px;">${isEvo ? p.evDesc : p.desc}</div>
+          ${mateTxt}
+        </div>`;
+      }).join(""));
+  };
+  renderOwn("active", "⚔️ 무기", "#fda4af");
+  renderOwn("passive", "🛡️ 지원", "#7dd3fc");
+  body.innerHTML = secs.length
+    ? secs.join("")
+    : `<div class="codex-card" style="text-align:center;color:#94a3b8;">아직 얻은 스킬이 없어요!</div>`;
+  document.getElementById("mySkillsModal").classList.add("show");
+}
+document.getElementById("closeMySkillsBtn").addEventListener("click", () => {
+  document.getElementById("mySkillsModal").classList.remove("show");
+  pausedForModal = document.getElementById("shopModal").classList.contains("show") || document.getElementById("codexModal").classList.contains("show");
+});
+document.getElementById("openCodexBtn").addEventListener("click", () => {
+  pausedForModal = true;
+  renderCodex("bodies");
+  document.getElementById("codexModal").classList.add("show");
+});
+document.getElementById("closeCodexBtn").addEventListener("click", () => {
+  document.getElementById("codexModal").classList.remove("show");
+  pausedForModal = document.getElementById("shopModal").classList.contains("show");
+});
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => renderCodex(btn.dataset.ctab));
+});
+
+document.getElementById("buyNoAdsBtn").addEventListener("click", () => {
+  noAds = true;
+  localStorage.setItem("sg2_noads", "1");
+  tone(520, 880, 0.16, "triangle", 0.14);
+  refreshShopUI();
+});
+document.getElementById("buyReviveBtn").addEventListener("click", () => {
+  reviveTickets += 3;
+  localStorage.setItem("sg2_revives", String(reviveTickets));
+  tone(520, 880, 0.16, "triangle", 0.14);
+  refreshShopUI();
+});
+function grantReviveTicket() {
+  reviveTickets += 1;
+  localStorage.setItem("sg2_revives", String(reviveTickets));
+  tone(440, 740, 0.15, "sine", 0.12);
+  refreshShopUI();
+}
+document.getElementById("adReviveTicketBtn").addEventListener("click", async () => {
+  // 웹/원스토어 H5: 기존처럼 즉시 지급 (폴백)
+  if (!adsNativeAds()) { grantReviveTicket(); return; }
+  if (adBusy) return;
+  adBusy = true;
+  const ok = await window.GameAds.showRewarded();
+  adBusy = false;
+  if (ok) grantReviveTicket();
+  else adFailToast();
+});
+
+function doRevive() {
+  player.hp = maxHp; // 부활 시 체력 100% 풀회복!
+  player.inv = 180;
+  for (const en of entities) {
+    if (en.stage > player.stage) {
+      const d = Math.hypot(en.x - player.x, en.y - player.y);
+      if (d < 220) {
+        const a = Math.atan2(en.y - player.y, en.x - player.x);
+        en.x = player.x + Math.cos(a) * 260;
+        en.y = player.y + Math.sin(a) * 260;
+      }
+    }
+  }
+  document.getElementById("overModal").classList.remove("show");
+  playing = true;
+  flashEl.classList.add("on");
+  setTimeout(() => flashEl.classList.remove("on"), 180);
+  playEvolve();
+  updateHud();
+}
+
+document.getElementById("reviveAdBtn").addEventListener("click", async () => {
+  // 웹/원스토어 H5: 기존처럼 즉시 부활 (폴백)
+  if (!adsNativeAds()) { doRevive(); return; }
+  if (adBusy) return;
+  adBusy = true;
+  const btn = document.getElementById("reviveAdBtn");
+  const prevLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = appLang === "ko" ? "광고 불러오는 중…" : "Loading ad…";
+  const ok = await window.GameAds.showRewarded();
+  btn.disabled = false;
+  btn.textContent = prevLabel;
+  adBusy = false;
+  if (ok) doRevive();
+  else adFailToast();
+});
+document.getElementById("reviveTicketBtn").addEventListener("click", () => {
+  if (reviveTickets <= 0) return;
+  reviveTickets -= 1;
+  localStorage.setItem("sg2_revives", String(reviveTickets));
+  refreshShopUI();
+  doRevive();
+});
+
+refreshShopUI();
+
+// Android 네이티브: 스플래시가 걷힌 뒤 AdMob 초기화 + 배너 표시 (웹/원스토어 H5는 아무 것도 하지 않음)
+if (adsNativeAds()) {
+  setTimeout(() => {
+    window.GameAds.init().then(() => refreshShopUI());
+  }, 1900);
+}
+
+// 로비 한글 도감/상점 버튼 → 실제 openCodexBtn / openShopBtn 연결
+document.getElementById("lobbyCodexBtn")?.addEventListener("click", () => {
+  document.getElementById("openCodexBtn")?.click();
+});
+document.getElementById("lobbyShopBtn")?.addEventListener("click", () => {
+  document.getElementById("openShopBtn")?.click();
+});
+
+// 스플래시/로비 진입 시 하이톤 로비 BGM 자동 재생 (첫 터치 폴백 포함)
+switchBgm("lobby");
+const unlockLobbyAudio = () => {
+  if (currentBgmMode === "lobby" && bgmOn) switchBgm("lobby");
+};
+window.addEventListener("pointerdown", unlockLobbyAudio, { once: true });
+
+// 스플래시 화면: 1.75초 후 자동 페이드아웃 + 터치 즉시 스킵
+(function() {
+  const sp = document.getElementById("splashScreen");
+  if (!sp) return;
+  let closed = false;
+  const closeSplash = () => {
+    if (closed) return;
+    closed = true;
+    sp.classList.add("hide");
+    setTimeout(() => { try { sp.remove(); } catch(_) {} }, 500);
+  };
+  sp.addEventListener("pointerdown", closeSplash, { once: true });
+  setTimeout(closeSplash, 1750);
+})();
+</script>
 </body>
 </html>
