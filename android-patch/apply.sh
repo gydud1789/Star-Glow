@@ -2,9 +2,38 @@
 set -euo pipefail
 
 MANIFEST="android/app/src/main/AndroidManifest.xml"
+ADMOB_APP_ID="ca-app-pub-4343922005587736~1983544663"   # 행성 키우기 (com.monodesk.stargrow) AdMob App ID
+
+# 1) 진동 권한
 if ! grep -q "android.permission.VIBRATE" "$MANIFEST"; then
   sed -i 's|<application|<uses-permission android:name="android.permission.VIBRATE" />\n    <application|' "$MANIFEST"
 fi
+
+# 2) Android 13+ 광고 ID 권한 (Google Mobile Ads SDK)
+if ! grep -q "com.google.android.gms.permission.AD_ID" "$MANIFEST"; then
+  sed -i 's|<application|<uses-permission android:name="com.google.android.gms.permission.AD_ID" />\n    <application|' "$MANIFEST"
+fi
+
+# 3) AdMob App ID 메타데이터 — Google Mobile Ads SDK는 APPLICATION_ID 가 없으면 앱 시작 시 크래시한다
+python3 - "$MANIFEST" "$ADMOB_APP_ID" <<'PY_EOF'
+import re
+import sys
+
+path, app_id = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8") as f:
+    s = f.read()
+if "com.google.android.gms.ads.APPLICATION_ID" in s:
+    print("AdMob APPLICATION_ID meta-data already present")
+else:
+    m = re.search(r"<application\b[^>]*>", s)
+    if not m:
+        sys.exit("AndroidManifest.xml 에 <application> 태그가 없습니다")
+    meta = '\n        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="%s" />' % app_id
+    s = s[:m.end()] + meta + s[m.end():]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(s)
+    print("Added AdMob APPLICATION_ID meta-data: " + app_id)
+PY_EOF
 
 MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
 if [ -n "$MAIN_ACT" ]; then
@@ -26,6 +55,6 @@ public class MainActivity extends BridgeActivity {
 JAVA_EOF
 fi
 
-echo "Applied VIBRATE permission and WebView autoplay setting."
-grep -n "VIBRATE" "$MANIFEST" || true
+echo "Applied VIBRATE, AD_ID permissions, AdMob APPLICATION_ID and WebView autoplay setting."
+grep -n "VIBRATE\|AD_ID\|APPLICATION_ID" "$MANIFEST" || true
 head -n 20 "$MAIN_ACT" || true
