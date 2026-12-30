@@ -58,3 +58,20 @@ fi
 echo "Applied VIBRATE, AD_ID permissions, AdMob APPLICATION_ID and WebView autoplay setting."
 grep -n "VIBRATE\|AD_ID\|APPLICATION_ID" "$MANIFEST" || true
 head -n 20 "$MAIN_ACT" || true
+
+# 4) Play Console 요구사항: minSdkVersion 24+, compileSdk/targetSdk 36
+VARS_GRADLE="android/variables.gradle"
+if [ -f "$VARS_GRADLE" ]; then
+  sed -i 's/minSdkVersion = [0-9][0-9]*/minSdkVersion = 24/' "$VARS_GRADLE"
+  sed -i 's/compileSdkVersion = [0-9][0-9]*/compileSdkVersion = 36/' "$VARS_GRADLE"
+  sed -i 's/targetSdkVersion = [0-9][0-9]*/targetSdkVersion = 36/' "$VARS_GRADLE"
+  echo "Updated $VARS_GRADLE:"
+  grep -E "minSdkVersion|compileSdkVersion|targetSdkVersion" "$VARS_GRADLE" || true
+fi
+
+GRADLE_PROPS="android/gradle.properties"
+if [ -f "$GRADLE_PROPS" ]; then
+  if ! grep -q "android.suppressUnsupportedCompileSdk" "$GRADLE_PROPS"; then
+    echo -e "\nandroid.suppressUnsupportedCompileSdk=36" >> "$GRADLE_PROPS"
+  fi
+fi
