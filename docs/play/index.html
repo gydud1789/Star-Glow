@@ -636,6 +636,7 @@
 
   // 전면 광고: resolve(객체) — reject 하지 않는다.
   async function showInterstitial() {
+    if (typeof window.isNoAds === "function" && window.isNoAds()) return { ok: false, reason: "no_ads" }; // 광고 제거 패스: 전면 광고 원천 차단
     var b = bridge();
     if (!b || !isSupported("interstitial")) return { ok: false, reason: "unsupported" };
     if (inFlight) return { ok: false, reason: "busy" };
@@ -679,6 +680,131 @@
 
   window.addEventListener("onestore-supported", preload);
   window.addEventListener("onestore-ready", preload);
+})();
+</script>
+<!-- 원스토어 H5 Game SDK 인앱결제(IAP) + Cloudflare Worker 검증 브리지 (행성 키우기 · 0001016483) -->
+<script>
+(function () {
+  "use strict";
+  var CLIENT_ID = "0001016483";
+  var WORKER_URL = "https://monodesk-onestore-iap.gydud1789.workers.dev/verify-and-consume";
+  var NO_ADS_KEY = "sg_no_ads";
+  var PENDING_KEY = "sg_iap_pending";
+  // consumable=true → 서버 검증+consume 후 지급 / false → 서버 검증+acknowledge 후 영구 적용
+  var PRODUCTS = {
+    sg_remove_ads: { consumable: false, price: 2900 },
+    sg_revive_3: { consumable: true, price: 1100 }
+  };
+  var busy = false;
+
+  function bridge() {
+    var b = window.__onestore;
+    return b && b.supported && b.sdk && b.sdk.iap ? b : null;
+  }
+  function isHost() { return !!bridge(); }
+  function isSupported(feature) {
+    var b = bridge();
+    if (!b) return false;
+    try { return feature ? !!b.sdk.iap.isSupported(feature) : !!b.sdk.iap.isSupported(); } catch (e) { return false; }
+  }
+  window.isNoAds = function () {
+    try { return localStorage.getItem(NO_ADS_KEY) === "1"; } catch (e) { return false; }
+  };
+
+  function readPending() {
+    try { var v = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+  }
+  function writePending(list) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); } catch (e) {} }
+  function addPending(productId, purchaseToken) {
+    var list = readPending().filter(function (x) { return x && x.purchaseToken !== purchaseToken; });
+    list.push({ productId: productId, purchaseToken: purchaseToken, at: Date.now() });
+    writePending(list);
+  }
+  function removePending(purchaseToken) {
+    writePending(readPending().filter(function (x) { return x && x.purchaseToken !== purchaseToken; }));
+  }
+
+  async function verifyAndConsume(productId, purchaseToken) {
+    var res = await fetch(WORKER_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: CLIENT_ID, productId: productId, purchaseToken: purchaseToken }),
+    });
+    var data = null;
+    try { data = await res.json(); } catch (e) {}
+    return data || { ok: false, verified: false, consumed: false, error: "bad_response_" + res.status };
+  }
+
+  // 구매 → 서버 검증·소비 → 서버가 ok=true 를 준 경우에만 ok:true. reject 하지 않는다.
+  async function purchase(productId) {
+    if (!PRODUCTS[productId]) return { ok: false, reason: "unknown_product" };
+    if (!bridge()) return { ok: false, reason: "not_in_onestore" };
+    if (!isSupported("purchase")) return { ok: false, reason: "platform_not_supported" };
+    if (busy) return { ok: false, reason: "already_processing" };
+    busy = true;
+    try {
+      var result = null;
+      try {
+        result = await bridge().sdk.iap.purchase({
+          productId: productId,
+          developerPayload: "sg-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8),
+        });
+      } catch (e) {
+        return { ok: false, reason: (e && e.reason) || "internal_error" };
+      }
+      var token = result && result.purchaseToken;
+      if (!token) return { ok: false, reason: "no_purchase_token" };
+      addPending(productId, token); // 지급 전에 저장 → 검증 실패·앱 종료 후에도 다음 실행에서 재검증
+      var v = null;
+      try { v = await verifyAndConsume(productId, token); }
+      catch (e) { return { ok: false, reason: "verify_network_error", pending: true, purchaseToken: token }; }
+      if (v && v.ok === true && v.verified === true) {
+        if (PRODUCTS[productId].consumable && v.consumed !== true) {
+          return { ok: false, reason: "consume_failed", verified: true, purchaseToken: token };
+        }
+        removePending(token);
+        return { ok: true, verified: true, consumed: !!v.consumed, purchaseId: result.purchaseId, purchaseToken: token };
+      }
+      return { ok: false, reason: (v && (v.error || v.upstreamCode)) || "verify_failed", verified: !!(v && v.verified), purchaseToken: token };
+    } finally {
+      busy = false;
+    }
+  }
+
+  // 미지급(검증 대기) 건 재검증: 서버가 ok=true 를 준 상품마다 onGrant(productId, data) 호출
+  async function resumePending(onGrant) {
+    var list = readPending();
+    if (!list.length) return;
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item || !PRODUCTS[item.productId] || !item.purchaseToken) { if (item && item.purchaseToken) removePending(item.purchaseToken); continue; }
+      try {
+        var v = await verifyAndConsume(item.productId, item.purchaseToken);
+        if (v && v.ok === true && v.verified === true) {
+          if (PRODUCTS[item.productId].consumable && v.consumed !== true) continue;
+          removePending(item.purchaseToken);
+          if (typeof onGrant === "function") onGrant(item.productId, v);
+        } else if (v && v.error === "purchase_not_completed") {
+          removePending(item.purchaseToken); // 취소된 구매는 정리
+        }
+      } catch (e) { /* 네트워크 오류: 다음 실행에서 다시 시도 */ }
+    }
+  }
+
+  // 상품 가격 조회(선택): 지원되면 스토어 등록가(소비자가)로 버튼 문구를 갱신한다.
+  async function getPrices(productIds) {
+    if (!isSupported("getProductDetails")) return null;
+    try { return await bridge().sdk.iap.getProductDetailsAsync(productIds); } catch (e) { return null; }
+  }
+
+  window.OneStoreIAP = {
+    clientId: CLIENT_ID,
+    isHost: isHost,
+    isSupported: isSupported,
+    purchase: purchase,
+    resumePending: resumePending,
+    getPrices: getPrices,
+  };
 })();
 </script>
 </head>
@@ -837,6 +963,21 @@
       </div>
       <button type="button" class="shop-buy ad" id="adReviveTicketBtn">광고 보기</button>
     </div>
+    <div class="shop-item">
+      <div>
+        <div class="shop-item-title">광고 제거</div>
+        <div class="shop-item-sub">전면 광고를 더 이상 보지 않아요 · 1회 구매로 영구 적용</div>
+      </div>
+      <button type="button" class="shop-buy" id="buyNoAdsBtn">₩2,900 구매</button>
+    </div>
+    <div class="shop-item">
+      <div>
+        <div class="shop-item-title">부활권 +3장</div>
+        <div class="shop-item-sub">부활권 3장 즉시 충전</div>
+      </div>
+      <button type="button" class="shop-buy" id="buyReviveTicketBtn">₩1,100 구매</button>
+    </div>
+    <p class="shop-item-sub" id="shopStatusNote" style="min-height:14px;margin:2px 0 0;"></p>
     <button type="button" class="btn-sub" id="closeShopBtn" style="margin-top:8px;">닫기</button>
   </div>
 </div>
@@ -3247,6 +3388,7 @@ step();
 
 // 상점 · 광고 · 부활 시스템
 let reviveTickets = Number(localStorage.getItem("sg2_revives") || 0);
+let noAds = (typeof window.isNoAds === "function" && window.isNoAds()) || false; // 광고 제거 패스(서버 검증 후에만 저장됨)
 
 function refreshShopUI() {
   document.getElementById("shopReviveCount").textContent = String(reviveTickets);
@@ -3262,6 +3404,8 @@ function refreshShopUI() {
 document.getElementById("openShopBtn").addEventListener("click", () => {
   pausedForModal = true;
   refreshShopUI();
+  refreshIapButtons();
+  refreshIapPrices();
   document.getElementById("shopModal").classList.add("show");
 });
 document.getElementById("closeShopBtn").addEventListener("click", () => {
@@ -3412,12 +3556,16 @@ function applyLangUI() {
   const tipEl = document.getElementById("tip"); if (tipEl) tipEl.innerHTML = isKo
     ? "드래그해서 나보다 <b>작거나 같은 크기</b>를 먹어 보세요!"
     : "Drag to absorb bodies <b>smaller or equal</b> to you!";
-  document.querySelectorAll("#shopModal .shop-item-title").forEach(el => {
-    el.textContent = isKo ? "▶ 무료 부활권 +1장" : "▶ Free Revive Ticket +1";
-  });
-  document.querySelectorAll("#shopModal .shop-item-sub").forEach(el => {
-    el.textContent = isKo ? "보상형 광고 시청 후 즉시 지급" : "Watch a rewarded ad to claim instantly";
-  });
+  const sgiTitles = document.querySelectorAll("#shopModal .shop-item-title");
+  const sgiDescs = document.querySelectorAll("#shopModal .shop-item-sub:not(#shopStatusNote)");
+  [["▶ 무료 부활권 +1장", "▶ Free Revive Ticket +1"],
+   ["광고 제거", "Remove Ads"],
+   ["부활권 +3장", "Revive Tickets +3"]].forEach((pair, i) => { if (sgiTitles[i]) sgiTitles[i].textContent = isKo ? pair[0] : pair[1]; });
+  [["보상형 광고 시청 후 즉시 지급", "Watch a rewarded ad to claim instantly"],
+   ["전면 광고를 더 이상 보지 않아요 · 1회 구매로 영구 적용", "No more full-screen ads · One-time purchase, applied forever"],
+   ["부활권 3장 즉시 충전", "Instantly add 3 revive tickets"]].forEach((pair, i) => { if (sgiDescs[i]) sgiDescs[i].textContent = isKo ? pair[0] : pair[1]; });
+  set("buyNoAdsBtn", (noAds || (typeof window.isNoAds === "function" && window.isNoAds())) ? (isKo ? "구매 완료 ✓" : "Owned ✓") : (isKo ? "₩2,900 구매" : "₩2,900 Buy"));
+  set("buyReviveTicketBtn", isKo ? "₩1,100 구매" : "₩1,100 Buy");
 }
 function syncOptBgmUI() {
   const b = document.getElementById("optBgmBtn");
@@ -3717,20 +3865,21 @@ let sgAdBusy = false;
 function sgAdToast(text) {
   if (window.OneStoreAds && window.OneStoreAds.toast) window.OneStoreAds.toast(text);
 }
-function sgAdFailToast() {
-  sgAdToast(appLang === "ko" ? "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요." : "Couldn't load the ad. Please try again.");
+function sgAdFailToast(reason) {
+  const code = reason ? " (" + reason + ")" : "";
+  sgAdToast((appLang === "ko" ? "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요." : "Couldn't load the ad. Please try again.") + code);
 }
 // 보상형 광고 시청 후 onGrant() 실행. 원스토어 밖(일반 브라우저 단독 실행)에서는 기존처럼 즉시 지급(폴백).
 function watchRewardedOrFallback(onGrant) {
   const OS = window.OneStoreAds;
   if (!OS || !OS.isHost()) { onGrant(); return; }
   if (sgAdBusy) return;
-  if (!OS.isSupported("rewarded")) { sgAdFailToast(); return; }
+  if (!OS.isSupported("rewarded")) { sgAdFailToast("platform_not_supported"); return; }
   sgAdBusy = true;
   const done = (res) => {
     sgAdBusy = false;
     if (res && res.ok) onGrant();
-    else sgAdFailToast();
+    else sgAdFailToast((res && res.reason) || "exception");
   };
   try { OS.showRewarded().then(done).catch(() => done(null)); }
   catch (e) { done(null); }
@@ -3740,6 +3889,7 @@ function watchRewardedOrFallback(onGrant) {
 let sgLastInterstitialAt = 0;
 let sgGameOverCount = 0;
 function maybeShowGameOverInterstitial() {
+  if (typeof window.isNoAds === "function" && window.isNoAds()) return; // 광고 제거 패스: 전면 광고 원천 차단
   const OS = window.OneStoreAds;
   if (!OS || !OS.isHost() || !OS.isSupported("interstitial")) return;
   sgGameOverCount += 1;
@@ -3800,6 +3950,103 @@ document.getElementById("reviveTicketBtn").addEventListener("click", () => {
   refreshShopUI();
   doRevive();
 });
+
+// ── 원스토어 인앱결제(IAP): Cloudflare Worker 서버 검증을 통과한 경우에만 지급 ──
+const SG_IAP_REASON = {
+  user_cancelled: ["결제를 취소했어요.", "Purchase cancelled."],
+  already_owned: ["이미 구매한 상품이에요. 재설치 후 적용이 안 되면 고객센터에 문의해 주세요.", "You already own this item."],
+  payment_failed: ["결제에 실패했어요. 결제 수단을 확인해 주세요.", "Payment failed. Please check your payment method."],
+  need_login: ["원스토어 앱에 로그인한 뒤 다시 시도해 주세요.", "Please sign in to the ONE store app and try again."],
+  need_update: ["원스토어 앱을 최신 버전으로 업데이트해 주세요.", "Please update the ONE store app."],
+  platform_not_supported: ["원스토어 앱에서만 구매할 수 있어요.", "Purchases are available only in the ONE store app."],
+  not_in_onestore: ["원스토어 앱에서만 구매할 수 있어요.", "Purchases are available only in the ONE store app."],
+  already_processing: ["이미 결제 창이 열려 있어요.", "A purchase window is already open."],
+  service_unavailable: ["네트워크 오류로 결제를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.", "Network error. Please try again."],
+  timeout: ["결제 확인 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.", "Purchase timed out. Please try again."],
+  verify_network_error: ["결제는 접수됐어요. 확인 서버 연결이 끊겨서 게임을 다시 열 때 자동으로 확인해요.", "Payment received. Verification will finish automatically next time you open the game."],
+  verify_failed: ["결제 확인에 실패했어요. 잠시 후 다시 시도해 주세요.", "Purchase verification failed. Please try again."],
+  consume_failed: ["결제 확인 중 오류가 났어요. 게임을 다시 열면 자동으로 다시 확인해요.", "Verification is pending. It will finish automatically next time you open the game."],
+  acknowledge_failed: ["결제 확인 중 오류가 났어요. 게임을 다시 열면 자동으로 다시 확인해요.", "Verification is pending. It will finish automatically next time you open the game."],
+  server_not_configured: ["결제 서버 설정이 아직 끝나지 않았어요.", "The payment server is not configured yet."],
+  unknown_product: ["판매 중이 아닌 상품이에요.", "This item is not for sale."],
+};
+function sgIapEn() { return appLang !== "ko"; }
+function sgIapReasonText(reason) {
+  const r = SG_IAP_REASON[reason];
+  if (r) return sgIapEn() ? r[1] : r[0];
+  return sgIapEn() ? "Please try again in a moment." : "잠시 후 다시 시도해 주세요.";
+}
+function sgIapStatus(text) { const note = document.getElementById("shopStatusNote"); if (note) note.textContent = text; }
+function refreshIapButtons() {
+  const b = document.getElementById("buyNoAdsBtn");
+  if (!b) return;
+  if (noAds || (typeof window.isNoAds === "function" && window.isNoAds())) { b.disabled = true; b.textContent = sgIapEn() ? "Owned ✓" : "구매 완료 ✓"; }
+}
+function refreshIapPrices() {
+  const IAP = window.OneStoreIAP;
+  if (!IAP || !IAP.isHost() || !IAP.isSupported("getProductDetails")) return;
+  IAP.getPrices(["sg_remove_ads", "sg_revive_3"]).then((list) => {
+    if (!list || !list.length) return;
+    list.forEach((p) => {
+      const btn = p.productId === "sg_remove_ads" ? document.getElementById("buyNoAdsBtn") : p.productId === "sg_revive_3" ? document.getElementById("buyReviveTicketBtn") : null;
+      if (!btn || btn.disabled) return;
+      const won = p.priceAmountMicros ? Math.round(p.priceAmountMicros / 1000000) : Number(p.price);
+      if (won > 0) btn.textContent = "₩" + won.toLocaleString("ko-KR") + (sgIapEn() ? " Buy" : " 구매");
+    });
+  }).catch(() => {});
+}
+function grantIapProduct(productId) {
+  if (productId === "sg_remove_ads") {
+    noAds = true;
+    try { localStorage.setItem("sg_no_ads", "1"); } catch (e) {}
+    refreshIapButtons();
+  } else if (productId === "sg_revive_3") {
+    reviveTickets += 3;
+    try { localStorage.setItem("sg2_revives", String(reviveTickets)); } catch (e) {}
+    refreshShopUI();
+  }
+}
+let sgIapBusy = false;
+function buyIapProduct(productId) {
+  const IAP = window.OneStoreIAP;
+  if (!IAP || sgIapBusy) return;
+  if (!IAP.isHost()) { sgIapStatus(sgIapReasonText("not_in_onestore")); return; }
+  if (!IAP.isSupported("purchase")) { sgIapStatus(sgIapReasonText("platform_not_supported") + " (platform_not_supported)"); return; }
+  const btn = productId === "sg_remove_ads" ? document.getElementById("buyNoAdsBtn") : document.getElementById("buyReviveTicketBtn");
+  sgIapBusy = true;
+  if (btn) btn.disabled = true;
+  sgIapStatus(sgIapEn() ? "Checking your purchase…" : "결제 확인 중…");
+  IAP.purchase(productId).then((res) => {
+    sgIapBusy = false;
+    if (btn) btn.disabled = false;
+    if (res && res.ok) {
+      grantIapProduct(productId);
+      sgIapStatus(productId === "sg_remove_ads"
+        ? (sgIapEn() ? "Ad-free pass activated! Full-screen ads are now off." : "광고 제거 패스 적용 완료! 이제 전면 광고가 나오지 않아요.")
+        : (sgIapEn() ? "Purchase complete! +3 revive tickets added." : "구매 완료! 부활권 3장이 충전됐어요."));
+      tone(660, 880, 0.12, "sine", 0.1);
+      return;
+    }
+    if (productId === "sg_remove_ads") refreshIapButtons();
+    const reason = res && res.reason;
+    if (reason === "user_cancelled") { sgIapStatus(sgIapReasonText(reason)); return; }
+    sgIapStatus(sgIapReasonText(reason) + (reason ? " (" + reason + ")" : ""));
+  }).catch(() => {
+    sgIapBusy = false;
+    if (btn) btn.disabled = false;
+    sgIapStatus(sgIapReasonText("verify_failed"));
+  });
+}
+document.getElementById("buyNoAdsBtn").addEventListener("click", () => buyIapProduct("sg_remove_ads"));
+document.getElementById("buyReviveTicketBtn").addEventListener("click", () => buyIapProduct("sg_revive_3"));
+if (window.OneStoreIAP) {
+  window.OneStoreIAP.resumePending((productId) => {
+    grantIapProduct(productId);
+    sgIapStatus(sgIapEn() ? "Previous purchase restored." : "이전에 결제한 상품이 적용됐어요.");
+  });
+}
+refreshIapButtons();
+window.addEventListener("onestore-ready", () => { refreshIapButtons(); refreshIapPrices(); });
 
 refreshShopUI();
 
