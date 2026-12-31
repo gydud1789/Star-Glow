@@ -702,9 +702,6 @@
 <button type="button" class="codex-btn" id="openCodexBtn">📖 도감</button>
 <button type="button" class="rot-btn" id="toggleLandBtn">🔄 가로</button>
 <button type="button" class="shop-btn" id="openShopBtn">🛒 상점</button>
-<div class="ad-banner" id="adBanner">
-  <span>AD · Google AdMob 배너 영역 (출시 시 실제 광고 연동)</span>
-</div>
 <div class="hud" id="hud" style="display:none;">
   <div class="hud-row">
     <div class="card" style="flex:1;">
@@ -832,21 +829,7 @@
 <div class="modal-bg" id="shopModal">
   <div class="modal">
     <h2>🛒 우주 상점</h2>
-    <p>보유 부활권 <b id="shopReviveCount" style="color:#fde047;">0</b>장 · 광고 제거 <b id="shopNoAdsStatus" style="color:#7dd3fc;">미적용</b></p>
-    <div class="shop-item">
-      <div>
-        <div class="shop-item-title">🚫 광고 제거</div>
-        <div class="shop-item-sub">하단 배너 광고 영구 제거 (테스트 체험)</div>
-      </div>
-      <button type="button" class="shop-buy" id="buyNoAdsBtn">₩2,900</button>
-    </div>
-    <div class="shop-item">
-      <div>
-        <div class="shop-item-title">🎫 부활권 +3장</div>
-        <div class="shop-item-sub">충돌 시 즉시 체력 2 회복 · 3초 무적</div>
-      </div>
-      <button type="button" class="shop-buy" id="buyReviveBtn">₩1,100</button>
-    </div>
+    <p>보유 부활권 <b id="shopReviveCount" style="color:#fde047;">0</b>장</p>
     <div class="shop-item">
       <div>
         <div class="shop-item-title">▶ 무료 부활권 +1장</div>
@@ -3263,16 +3246,10 @@ sfxBtn.addEventListener("click", () => {
 step();
 
 // 상점 · 광고 · 부활 시스템
-let noAds = localStorage.getItem("sg2_noads") === "1";
 let reviveTickets = Number(localStorage.getItem("sg2_revives") || 0);
 
 function refreshShopUI() {
-  document.getElementById("adBanner").classList.toggle("hidden", noAds);
   document.getElementById("shopReviveCount").textContent = String(reviveTickets);
-  document.getElementById("shopNoAdsStatus").textContent = noAds ? "적용됨 ✓" : "미적용";
-  const buyNoAds = document.getElementById("buyNoAdsBtn");
-  buyNoAds.textContent = noAds ? "보유 중" : "₩2,900";
-  buyNoAds.disabled = noAds;
   const rtBtn = document.getElementById("reviveTicketBtn");
   if (reviveTickets > 0) {
     rtBtn.style.display = "block";
@@ -3436,14 +3413,10 @@ function applyLangUI() {
     ? "드래그해서 나보다 <b>작거나 같은 크기</b>를 먹어 보세요!"
     : "Drag to absorb bodies <b>smaller or equal</b> to you!";
   document.querySelectorAll("#shopModal .shop-item-title").forEach(el => {
-    const t = el.textContent;
-    if (t.includes("광고 제거") || t.includes("Remove Ads")) el.textContent = isKo ? "🚫 광고 제거" : "🚫 Remove Ads";
-    if (t.includes("부활권") || t.includes("Revive Ticket")) el.textContent = isKo ? "▶ 무료 부활권 +1장" : "▶ Free Revive Ticket +1";
+    el.textContent = isKo ? "▶ 무료 부활권 +1장" : "▶ Free Revive Ticket +1";
   });
   document.querySelectorAll("#shopModal .shop-item-sub").forEach(el => {
-    const t = el.textContent;
-    if (t.includes("배너") || t.includes("banner")) el.textContent = isKo ? "하단 배너 및 전면 광고 영구 제거" : "Remove banner & interstitial ads forever";
-    if (t.includes("보상형") || t.includes("rewarded")) el.textContent = isKo ? "보상형 광고 시청 후 즉시 지급" : "Watch a rewarded ad to claim instantly";
+    el.textContent = isKo ? "보상형 광고 시청 후 즉시 지급" : "Watch a rewarded ad to claim instantly";
   });
 }
 function syncOptBgmUI() {
@@ -3739,18 +3712,6 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
   btn.addEventListener("click", () => renderCodex(btn.dataset.ctab));
 });
 
-document.getElementById("buyNoAdsBtn").addEventListener("click", () => {
-  noAds = true;
-  localStorage.setItem("sg2_noads", "1");
-  tone(520, 880, 0.16, "triangle", 0.14);
-  refreshShopUI();
-});
-document.getElementById("buyReviveBtn").addEventListener("click", () => {
-  reviveTickets += 3;
-  localStorage.setItem("sg2_revives", String(reviveTickets));
-  tone(520, 880, 0.16, "triangle", 0.14);
-  refreshShopUI();
-});
 // ── 원스토어 H5 IAA: 리워드 광고는 사용자가 버튼을 눌렀을 때만 호출하고, 시청 완료 확인 시에만 보상을 지급한다 ──
 let sgAdBusy = false;
 function sgAdToast(text) {
