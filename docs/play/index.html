@@ -524,6 +524,7 @@
       if (!info || info.err) return; // 원스토어 호스트 밖(일반 브라우저)에서는 SDK 없이 그대로 실행
       oneBridge.supported = true;
       oneBridge.info = info;
+      window.dispatchEvent(new Event("onestore-supported"));
       oneSdk.on("pause", () => window.dispatchEvent(new Event("onestore-pause")));
       oneSdk.on("resume", () => window.dispatchEvent(new Event("onestore-resume")));
       oneSdk.on("exit", () => window.dispatchEvent(new Event("onestore-exit")));
@@ -542,6 +543,143 @@
       console.warn("[onestore] initializeAsync 실패", e && e.reason, e && e.message);
     }
   })();
+</script>
+<!-- 원스토어 H5 Game SDK v1.2.0 인앱 광고(IAA) 브리지 — 전면·리워드 광고 지면 ID는 ONEconsole에서 발급받은 상용 ID -->
+<script>
+(function () {
+  "use strict";
+  // 행성 키우기(OH01016483) 원스토어 상용 광고 지면 ID
+  var PLACEMENTS = {
+    interstitial: "xJK4D-TLWQ-9TH2-EUPJ",
+    rewarded: "xFXQM-M6NH-Z55M-NQCV",
+  };
+  var inFlight = false;
+
+  function bridge() {
+    var b = window.__onestore;
+    return b && b.supported && b.sdk && b.sdk.ads ? b : null;
+  }
+  // 원스토어 앱(웹뷰) 안에서 SDK 초기화가 끝난 상태인지
+  function isHost() { return !!bridge(); }
+  function isSupported(kind) {
+    var b = bridge();
+    if (!b) return false;
+    try { return !!b.sdk.ads.isSupported(kind); } catch (e) { return false; }
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function newRequestId() {
+    return "sg-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  }
+
+  // 광고 노출 전 사전 로딩(선택) — 실패해도 게임 진행에 영향 없음
+  function preload() {
+    var b = bridge();
+    if (!b) return;
+    try {
+      if (b.sdk.ads.isSupported("interstitial")) b.sdk.ads.loadInterstitial({ placementId: PLACEMENTS.interstitial });
+      if (b.sdk.ads.isSupported("rewarded")) b.sdk.ads.loadRewarded({ placementId: PLACEMENTS.rewarded });
+    } catch (e) { console.warn("[onestore-ads] preload 실패", e); }
+  }
+
+  // 보상 수신 확인: 게임사 서버(SSV)가 없으므로 광고 서버가 보상을 수신했는지 getRewardStatusAsync 로 조회한다.
+  // not_received 는 오류가 아니므로 2초 간격으로 최대 30초까지 재조회한다.
+  async function checkRewardReceived(sdk, requestId) {
+    var deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      var r = null;
+      try { r = await sdk.ads.getRewardStatusAsync(requestId); } catch (e) { r = null; }
+      if (r && r.status === "received") return "received";
+      if (r && r.status === "failed") {
+        if (r.reason === "platform_not_supported") return "unsupported";
+        if (r.reason === "rate_limited" || r.reason === "network_error" || r.reason === "timeout" || r.reason === "server_error") {
+          await sleep(2000); continue; // 일시 오류는 남은 시간 동안 재조회
+        }
+        return "failed";
+      }
+      await sleep(2000);
+    }
+    return "not_received";
+  }
+
+  // 리워드 광고: 사용자가 버튼을 눌렀을 때만 호출. resolve(객체) — reject 하지 않는다.
+  // ok:true 는 "광고 시청 완료 + (가능하면) 광고 서버 보상 수신 확인"일 때만.
+  async function showRewarded() {
+    var b = bridge();
+    if (!b || !isSupported("rewarded")) return { ok: false, reason: "unsupported" };
+    if (inFlight) return { ok: false, reason: "busy" };
+    inFlight = true;
+    var requestId = newRequestId();
+    try {
+      var res = null;
+      try {
+        res = await b.sdk.ads.showRewardedAsync({ placementId: PLACEMENTS.rewarded, requestId: requestId });
+      } catch (e) {
+        console.warn("[onestore-ads] showRewardedAsync 예외", e && (e.reason || e.message));
+        return { ok: false, reason: "exception" };
+      }
+      if (!res || res.status !== "rewarded") {
+        return { ok: false, reason: (res && (res.reason || res.status)) || "failed" };
+      }
+      var rid = res.requestId || requestId;
+      // 완료 확인: getRewardStatus 를 지원하면 광고 서버 수신(received)까지 확인한 뒤에만 지급
+      if (isSupported("getRewardStatus")) {
+        var st = await checkRewardReceived(b.sdk, rid);
+        if (st === "received") return { ok: true, requestId: rid };
+        if (st === "unsupported") return { ok: true, requestId: rid }; // 구버전 앱: 시청 완료(status=rewarded)로 확정
+        return { ok: false, reason: st };
+      }
+      return { ok: true, requestId: rid }; // getRewardStatus 미지원 앱: status=rewarded(시청 완료) 기준
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  // 전면 광고: resolve(객체) — reject 하지 않는다.
+  async function showInterstitial() {
+    var b = bridge();
+    if (!b || !isSupported("interstitial")) return { ok: false, reason: "unsupported" };
+    if (inFlight) return { ok: false, reason: "busy" };
+    inFlight = true;
+    try {
+      try {
+        var r = await b.sdk.ads.showInterstitialAsync({ placementId: PLACEMENTS.interstitial });
+        return { ok: !!(r && r.status === "completed"), reason: (r && (r.reason || r.status)) || "failed" };
+      } catch (e) {
+        console.warn("[onestore-ads] showInterstitialAsync 예외", e && (e.reason || e.message));
+        return { ok: false, reason: "exception" };
+      }
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  function toast(text) {
+    var el = document.getElementById("onestoreAdToast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "onestoreAdToast";
+      el.style.cssText = "position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:99999;max-width:88vw;padding:8px 14px;border-radius:999px;background:rgba(15,23,42,0.94);border:1px solid rgba(253,224,71,0.6);color:#fef08a;font-size:12px;font-weight:800;text-align:center;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,0.5);";
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.display = "block";
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.style.display = "none"; }, 2400);
+  }
+
+  window.OneStoreAds = {
+    placements: PLACEMENTS,
+    isHost: isHost,
+    isSupported: isSupported,
+    preload: preload,
+    showRewarded: showRewarded,
+    showInterstitial: showInterstitial,
+    toast: toast,
+  };
+
+  window.addEventListener("onestore-supported", preload);
+  window.addEventListener("onestore-ready", preload);
+})();
 </script>
 </head>
 <body>
@@ -2620,6 +2758,7 @@ function step() {
               refreshShopUI();
               recordTop5(player.stage + 1, eatCount);
               document.getElementById("overModal").classList.add("show");
+              setTimeout(maybeShowGameOverInterstitial, 700); // 원스토어 전면광고: 게임 오버 시점 · 쿨다운
             }
           }
         }
@@ -2747,6 +2886,7 @@ function step() {
             refreshShopUI();
             recordTop5(player.stage + 1, eatCount);
           document.getElementById("overModal").classList.add("show");
+          setTimeout(maybeShowGameOverInterstitial, 700); // 원스토어 전면광고: 게임 오버 시점 · 쿨다운
           }
         }
       }
@@ -3611,11 +3751,61 @@ document.getElementById("buyReviveBtn").addEventListener("click", () => {
   tone(520, 880, 0.16, "triangle", 0.14);
   refreshShopUI();
 });
+// ── 원스토어 H5 IAA: 리워드 광고는 사용자가 버튼을 눌렀을 때만 호출하고, 시청 완료 확인 시에만 보상을 지급한다 ──
+let sgAdBusy = false;
+function sgAdToast(text) {
+  if (window.OneStoreAds && window.OneStoreAds.toast) window.OneStoreAds.toast(text);
+}
+function sgAdFailToast() {
+  sgAdToast(appLang === "ko" ? "광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요." : "Couldn't load the ad. Please try again.");
+}
+// 보상형 광고 시청 후 onGrant() 실행. 원스토어 밖(일반 브라우저 단독 실행)에서는 기존처럼 즉시 지급(폴백).
+function watchRewardedOrFallback(onGrant) {
+  const OS = window.OneStoreAds;
+  if (!OS || !OS.isHost()) { onGrant(); return; }
+  if (sgAdBusy) return;
+  if (!OS.isSupported("rewarded")) { sgAdFailToast(); return; }
+  sgAdBusy = true;
+  const done = (res) => {
+    sgAdBusy = false;
+    if (res && res.ok) onGrant();
+    else sgAdFailToast();
+  };
+  try { OS.showRewarded().then(done).catch(() => done(null)); }
+  catch (e) { done(null); }
+}
+
+// 전면 광고: 게임 오버(판 종료) 시점에만 · 최소 90초 쿨다운 + 게임 오버 3회마다 1회. 게임 시작 직후에는 호출하지 않는다.
+let sgLastInterstitialAt = 0;
+let sgGameOverCount = 0;
+function maybeShowGameOverInterstitial() {
+  const OS = window.OneStoreAds;
+  if (!OS || !OS.isHost() || !OS.isSupported("interstitial")) return;
+  sgGameOverCount += 1;
+  if (sgGameOverCount % 3 !== 0) return;
+  const now = Date.now();
+  if (now - sgLastInterstitialAt < 90000) return;
+  sgLastInterstitialAt = now;
+  try { OS.showInterstitial().catch(() => {}); } catch (e) {}
+}
+// 원스토어 호스트에서 리워드 광고를 지원하지 않는 앱 버전이면 광고 버튼을 숨긴다 (일반 브라우저는 기존 버튼 유지)
+function syncOneStoreAdButtons() {
+  const OS = window.OneStoreAds;
+  if (!OS || !OS.isHost()) return;
+  const ok = OS.isSupported("rewarded");
+  const ra = document.getElementById("reviveAdBtn"); if (ra) ra.style.display = ok ? "" : "none";
+  const ar = document.getElementById("adReviveTicketBtn"); if (ar) ar.style.display = ok ? "" : "none";
+}
+window.addEventListener("onestore-supported", syncOneStoreAdButtons);
+window.addEventListener("onestore-ready", syncOneStoreAdButtons);
+
 document.getElementById("adReviveTicketBtn").addEventListener("click", () => {
-  reviveTickets += 1;
-  localStorage.setItem("sg2_revives", String(reviveTickets));
-  tone(440, 740, 0.15, "sine", 0.12);
-  refreshShopUI();
+  watchRewardedOrFallback(() => {
+    reviveTickets += 1;
+    localStorage.setItem("sg2_revives", String(reviveTickets));
+    tone(440, 740, 0.15, "sine", 0.12);
+    refreshShopUI();
+  });
 });
 
 function doRevive() {
@@ -3640,7 +3830,7 @@ function doRevive() {
 }
 
 document.getElementById("reviveAdBtn").addEventListener("click", () => {
-  doRevive();
+  watchRewardedOrFallback(() => doRevive());
 });
 document.getElementById("reviveTicketBtn").addEventListener("click", () => {
   if (reviveTickets <= 0) return;
