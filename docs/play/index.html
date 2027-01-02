@@ -1821,6 +1821,7 @@ function switchBgm(mode) {
   }
 }
 function startGame() {
+  try { if (window.__mdTrack) window.__mdTrack("play"); } catch (e) {}
   switchBgm("game");
   playing = true;
   pausedForPerk = false;
@@ -4078,6 +4079,57 @@ window.addEventListener("pointerdown", unlockLobbyAudio, { once: true });
   };
   sp.addEventListener("pointerdown", closeSplash, { once: true });
   setTimeout(closeSplash, 1750);
+})();
+</script>
+
+<!-- 모노데스크 비공개 방문·플레이 카운터 (익명 vid만 사용, 개인정보 없음) -->
+<script>
+(function () {
+  try {
+    var ENDPOINT = "https://monodesk-onestore-iap.gydud1789.workers.dev/event";
+    var APP_ID = "0001016483";
+    var vid = "";
+    try {
+      vid = localStorage.getItem("md_vid") || "";
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(vid)) {
+        vid = "";
+        try {
+          if (window.crypto && typeof crypto.randomUUID === "function") vid = crypto.randomUUID();
+        } catch (e) {}
+        if (!vid) {
+          vid = "v";
+          for (var i = 0; i < 24; i++) vid += Math.floor(Math.random() * 36).toString(36);
+        }
+        localStorage.setItem("md_vid", vid);
+      }
+    } catch (e) {}
+    window.__mdTrack = function (type) {
+      try {
+        if (type !== "visit" && type !== "play") return;
+        var body = JSON.stringify({ app: APP_ID, type: type, vid: vid || undefined });
+        var sent = false;
+        try {
+          if (typeof fetch === "function") {
+            sent = true;
+            fetch(ENDPOINT, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: body,
+              keepalive: true,
+              mode: "cors",
+              credentials: "omit"
+            }).catch(function () {});
+          }
+        } catch (e) { sent = false; }
+        if (!sent && navigator.sendBeacon) {
+          try {
+            navigator.sendBeacon(ENDPOINT, new Blob([body], { type: "text/plain;charset=UTF-8" }));
+          } catch (e) {}
+        }
+      } catch (e) {}
+    };
+    window.__mdTrack("visit");
+  } catch (e) {}
 })();
 </script>
 </body>
